@@ -1,0 +1,184 @@
+# M3UPlayer
+
+An M3U/IPTV playlist player written in pure Swift, with no third-party dependencies.
+
+It is three things in one package:
+
+- **`M3UKit`** — a forgiving parser, model, and writer for extended M3U playlists.
+- **`m3u`** — a command-line player with an interactive full-screen channel browser.
+- **`M3UPlayerUI`** — a SwiftUI player built on AVKit, plus a ready-to-run app target.
+
+```
+┌─ M3UKit ──────────────┐   ┌─ M3UPlayback ────────────┐
+│ parser · model        │──▶│ AVPlaybackEngine (Apple) │
+│ writer · loader       │   │ ExternalPlayerEngine     │
+│ stream probe          │   │   (mpv/IINA/VLC/ffplay)  │
+└───────────────────────┘   └──────────────────────────┘
+             │                          │
+             ▼                          ▼
+      m3u (CLI + TUI)          M3UPlayerUI (SwiftUI)
+```
+
+## Quick start
+
+```bash
+swift build -c release
+
+# Browse channels interactively
+.build/release/m3u ~/iptv.m3u
+
+# Or work with it non-interactively
+.build/release/m3u list https://example.com/list.m3u --group News --limit 20
+.build/release/m3u play ~/iptv.m3u --search "bbc one" --fullscreen
+.build/release/m3u check ~/iptv.m3u --only-dead
+.build/release/m3u export ~/iptv.m3u --group Sports --dedupe -o sports.m3u
+```
+
+A playlist argument is a file path, an `http(s)` URL, or `-` for standard input.
+
+## The interactive browser
+
+`m3u browse <playlist>` (or just `m3u <playlist>`) opens a full-screen list:
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, arrows | Move the selection |
+| `space` / `b` | Page down / up |
+| `g` / `G` | First / last entry |
+| `enter` | Play the selected entry |
+| `/` | Filter by name, group, `tvg-id`, or URL |
+| `f` | Filter by group |
+| `c` | Clear filters |
+| `i` | Show entry details, including headers |
+| `?` | Key reference |
+| `q` / `esc` | Quit |
+
+Playback shells out to the best player it finds on `PATH` — mpv, IINA, VLC,
+mplayer, or ffplay — and passes the playlist's own `User-Agent`, `Referer`, and
+cookie headers through, so authenticated provider streams keep working. Pick one
+explicitly with `--player mpv`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `browse` | Interactive channel browser (the default) |
+| `list` | Print entries, with `--group`, `--search`, `--limit` |
+| `groups` | Print groups and their entry counts |
+| `info` | Summarize the playlist and report parse diagnostics |
+| `search` | Print entries matching a query |
+| `play` | Play one entry by index or search |
+| `check` | Probe streams and report which ones are dead |
+| `export` | Write a filtered playlist back out as M3U |
+
+Every command takes `--json` for machine-readable output, so `m3u list x.m3u --json`
+pipes cleanly into `jq`. Colors turn themselves off when output is not a terminal,
+and `NO_COLOR` is honored.
+
+## Using the library
+
+```swift
+import M3UKit
+
+let playlist = try await PlaylistLoader().load(
+    PlaylistSource(argument: "https://example.com/list.m3u")
+)
+
+for item in playlist.items(inGroup: "News") {
+    print(item.displayName, item.url, item.attributes.tvgID ?? "-")
+}
+
+// Filter, then write a new playlist
+let sports = playlist
+    .filtered { $0.group == "Sports" }
+    .deduplicatedByURL()
+try M3UWriter().write(sports, to: URL(fileURLWithPath: "sports.m3u"))
+```
+
+Parsing never throws on a merely untidy playlist. Use `parseWithDiagnostics` when
+you want to see what was wrong without losing the entries that were fine:
+
+```swift
+let result = M3UParser().parseWithDiagnostics(text)
+print(result.playlist.items.count, "entries")
+for diagnostic in result.diagnostics {
+    print(diagnostic)   // line 42: warning: #EXTINF duration is not a number…
+}
+```
+
+Pass `M3UParser.Options(strict: true)` to turn those diagnostics into a thrown error.
+
+### What the parser handles
+
+Real playlists are hand-edited and stitched together from several providers, so
+the parser is deliberately tolerant:
+
+- `#EXTINF` durations, attributes, and titles — including **titles containing
+  commas** and **attribute values containing commas**, which naive splitting gets
+  wrong.
+- Attribute values in double quotes, single quotes, or no quotes at all, with
+  their order preserved for clean round-tripping.
+- `#EXTGRP`, `#PLAYLIST`, `#EXTIMG`, `#EXTALBUMARTURL`.
+- `#EXTVLCOPT`, `#KODIPROP`, and `#EXTHTTP`, with `User-Agent`, `Referer`, and
+  `Cookie` normalized into `item.httpHeaders` no matter which form they arrived in
+  (including Kodi's `inputstream.adaptive.stream_headers` query-string form).
+- Plain M3U files with bare URLs and no `#EXTINF` lines at all.
+- Missing `#EXTM3U` headers, CRLF line endings, UTF-8/UTF-16 BOMs, and Latin-1
+  bytes — reported as diagnostics rather than failures.
+- Relative stream URLs, resolved against the playlist's own location.
+- HTML error pages and single-stream HLS manifests, which are rejected with an
+  explanation instead of being parsed into nonsense.
+
+## The SwiftUI player
+
+`M3UPlayerUI` provides `M3UPlayerRootView`: groups in a sidebar, a searchable
+channel list, and an AVKit video pane with transport controls.
+
+```swift
+import SwiftUI
+import M3UPlayerUI
+
+@main
+struct MyApp: App {
+    var body: some Scene {
+        WindowGroup { M3UPlayerRootView() }
+    }
+}
+```
+
+The `M3UPlayerApp` executable target in this package is exactly that, and takes a
+playlist path or URL as its first argument. Playback uses `AVPlaybackEngine`,
+which forwards playlist headers to `AVURLAsset` and configures the iOS audio
+session for playback.
+
+Requires macOS 13 or iOS 16. On Linux the SwiftUI targets compile to nothing and
+the CLI is the player.
+
+## Testing
+
+```bash
+swift test
+```
+
+The suite covers the parser's awkward cases (commas in titles and attributes,
+mixed quoting, header extraction from three different tag families, malformed
+durations, tolerant recovery) and round-tripping through the writer, against a
+fixture playlist that carries every quirk in one file.
+
+> **Note on verification:** this package was written in an environment with no
+> Swift toolchain available (`download.swift.org` is blocked by the network
+> policy there), so it has not been compiled locally. The GitHub Actions workflow
+> in `.github/workflows/ci.yml` runs `swift build` and `swift test` on macOS and
+> Linux and is the authoritative check.
+
+## Layout
+
+```
+Sources/
+  M3UKit/          Attributes, PlaylistItem, Playlist, parser, writer, loader, probe
+  M3UPlayback/     PlaybackEngine protocol, AVFoundation engine, external-player engine
+  M3UPlayerUI/     SwiftUI views and the observable player model
+  m3u/             CLI: argument parsing, commands, interactive browser
+  M3UPlayerApp/    The SwiftUI app entry point
+Tests/M3UKitTests/ Parser, playlist, writer, and fixture tests
+```

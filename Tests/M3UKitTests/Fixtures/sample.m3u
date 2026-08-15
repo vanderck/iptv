@@ -1,0 +1,18 @@
+#EXTM3U x-tvg-url="https://example.com/epg.xml.gz" url-tvg="https://example.com/epg2.xml"
+#PLAYLIST:Demo Channels
+#EXTINF:-1 tvg-id="bbc1.uk" tvg-name="BBC One" tvg-logo="https://example.com/bbc1.png" group-title="UK",BBC One HD
+https://example.com/live/bbc1.m3u8
+#EXTINF:-1 tvg-id="cnn.us" group-title="News, US",CNN International
+#EXTVLCOPT:http-user-agent=CustomAgent/1.0
+#EXTVLCOPT:http-referrer=https://example.com/
+https://example.com/live/cnn.m3u8
+#EXTGRP:Movies
+#EXTINF:7245 tvg-logo='https://example.com/movie.png',Big Buck Bunny, Extended Cut
+https://example.com/vod/bbb.mp4
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#EXTINF:-1 tvg-id="nova.fm" group-title="Radio" radio="true" tvg-chno="204",Radio Nova
+https://example.com/radio/nova.aac
+#EXTHTTP:{"User-Agent":"JsonAgent/2.0","Referer":"https://json.example.com/"}
+#EXTINF:-1,Header Test
+https://example.com/live/headers.m3u8
+https://example.com/bare/stream.m3u8
