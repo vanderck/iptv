@@ -138,7 +138,12 @@ public struct M3UParser: Sendable {
 
         let stripped = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
 
-        for (offset, rawLine) in stripped.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        // Split on any newline rather than on "\n": Swift treats CRLF as a single
+        // Character, so splitting on "\n" alone leaves a CRLF playlist as one
+        // enormous line. Empty subsequences are kept so line numbers stay true.
+        let lines = stripped.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+
+        for (offset, rawLine) in lines.enumerated() {
             let lineNumber = offset + 1
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
