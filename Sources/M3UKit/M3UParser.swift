@@ -524,18 +524,29 @@ public struct M3UParser: Sendable {
     /// ASCII backbone of the playlist readable.
     static func decode(_ data: Data) -> String? {
         if data.starts(with: [0xEF, 0xBB, 0xBF]) {
-            return String(data: data.dropFirst(3), encoding: .utf8)
+            let body = data.dropFirst(3)
+            return String(data: body, encoding: .utf8) ?? decodeLatin1(body)
         }
-        if data.starts(with: [0xFF, 0xFE]) {
-            return String(data: data, encoding: .utf16LittleEndian)
+        if data.starts(with: [0xFF, 0xFE]), let text = String(data: data, encoding: .utf16LittleEndian) {
+            return text
         }
-        if data.starts(with: [0xFE, 0xFF]) {
-            return String(data: data, encoding: .utf16BigEndian)
+        if data.starts(with: [0xFE, 0xFF]), let text = String(data: data, encoding: .utf16BigEndian) {
+            return text
         }
         if let text = String(data: data, encoding: .utf8) {
             return text
         }
-        return String(data: data, encoding: .isoLatin1)
+        return decodeLatin1(data)
+    }
+
+    /// Decodes Latin-1 by hand.
+    ///
+    /// Every Latin-1 byte is the Unicode scalar of the same value, so this is
+    /// exact — and unlike `String(data:encoding:.isoLatin1)` it does not depend
+    /// on platform encoding tables, which the Swift 6 Linux Foundation no longer
+    /// ships. It cannot fail, which is what makes it a usable last resort.
+    static func decodeLatin1<C: Collection>(_ bytes: C) -> String where C.Element == UInt8 {
+        String(String.UnicodeScalarView(bytes.map { UnicodeScalar($0) }))
     }
 
     private func looksLikeMarkup(_ text: String) -> Bool {

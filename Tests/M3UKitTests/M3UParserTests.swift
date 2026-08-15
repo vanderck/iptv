@@ -332,8 +332,13 @@ final class M3UParserTests: XCTestCase {
     }
 
     func testDecodesLatin1WhenNotValidUTF8() throws {
-        let text = "#EXTM3U\n#EXTINF:-1,Caf\u{E9}\nhttps://example.com/a.m3u8\n"
-        let data = try XCTUnwrap(text.data(using: .isoLatin1))
+        // "Café" with é as the bare Latin-1 byte 0xE9, which is not valid UTF-8.
+        // The bytes are built by hand because not every platform's Foundation
+        // can encode Latin-1.
+        var data = Data("#EXTM3U\n#EXTINF:-1,Caf".utf8)
+        data.append(0xE9)
+        data.append(Data("\nhttps://example.com/a.m3u8\n".utf8))
+        XCTAssertNil(String(data: data, encoding: .utf8), "the fixture must not be valid UTF-8")
 
         let playlist = try M3UParser().parse(data: data)
         XCTAssertEqual(playlist.items[0].title, "Café")
