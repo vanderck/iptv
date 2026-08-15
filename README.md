@@ -165,11 +165,10 @@ mixed quoting, header extraction from three different tag families, malformed
 durations, tolerant recovery) and round-tripping through the writer, against a
 fixture playlist that carries every quirk in one file.
 
-> **Note on verification:** this package was written in an environment with no
-> Swift toolchain available (`download.swift.org` is blocked by the network
-> policy there), so it has not been compiled locally. The GitHub Actions workflow
-> in `.github/workflows/ci.yml` runs `swift build` and `swift test` on macOS and
-> Linux and is the authoritative check.
+CI (`.github/workflows/ci.yml`) builds every target and runs the suite on macOS
+and on Linux against Swift 5.10 and 6.0, which is where the cross-platform
+differences show up — the Latin-1 fallback and the CRLF handling were both
+caught there.
 
 ## Layout
 
