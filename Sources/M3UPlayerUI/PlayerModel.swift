@@ -60,13 +60,15 @@ public final class PlayerModel: ObservableObject {
         #endif
 
         engine.onPlaybackFailed = { [weak self] error in
+            guard let self else { return }
             Task { @MainActor in
-                self?.playbackError = error.localizedDescription
+                self.playbackError = error.localizedDescription
             }
         }
         engine.onPlaybackEnded = { [weak self] in
+            guard let self else { return }
             Task { @MainActor in
-                self?.playNext()
+                self.playNext()
             }
         }
     }
@@ -118,9 +120,8 @@ public final class PlayerModel: ObservableObject {
             let loader = PlaylistLoader()
             do {
                 let result = try await loader.loadWithDiagnostics(source)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
                 await MainActor.run {
-                    guard let self else { return }
                     self.playlist = result.playlist
                     self.diagnostics = result.diagnostics
                     self.selectedGroup = nil
@@ -130,10 +131,10 @@ public final class PlayerModel: ObservableObject {
                     self.rememberSource(name)
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 await MainActor.run {
-                    self?.state = .failed(message)
+                    self.state = .failed(message)
                 }
             }
         }
