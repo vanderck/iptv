@@ -64,8 +64,23 @@ extension Attributes: Sequence {
 }
 
 extension Attributes: CustomStringConvertible {
+    /// Renders the attributes as they appear on an `#EXTINF` line.
+    ///
+    /// M3U has no escape syntax inside attribute values, so a value containing a
+    /// double quote is emitted in single quotes instead; a value containing both
+    /// loses its double quotes, which is the only way to keep the line parseable.
     public var description: String {
-        storage.map { "\($0.key)=\"\($0.value)\"" }.joined(separator: " ")
+        storage.map { attribute in
+            let value = attribute.value
+            if !value.contains("\"") {
+                return "\(attribute.key)=\"\(value)\""
+            }
+            if !value.contains("'") {
+                return "\(attribute.key)='\(value)'"
+            }
+            return "\(attribute.key)=\"\(value.replacingOccurrences(of: "\"", with: ""))\""
+        }
+        .joined(separator: " ")
     }
 }
 
