@@ -121,8 +121,8 @@ public final class TVModel: ObservableObject {
         Task { [weak self] in
             do {
                 let account = try await client.authenticate()
+                guard let self else { return }
                 await MainActor.run {
-                    guard let self else { return }
                     self.client = client
                     self.account = account
                     self.persist(credentials)
@@ -131,8 +131,9 @@ public final class TVModel: ObservableObject {
                     for section in XtreamSection.allCases { self.loadSection(section) }
                 }
             } catch {
+                guard let self else { return }
                 await MainActor.run {
-                    self?.phase = .failed(Self.message(for: error))
+                    self.phase = .failed(Self.message(for: error))
                 }
             }
         }
@@ -176,15 +177,15 @@ public final class TVModel: ObservableObject {
                 async let categories = client.categories(section)
                 async let streams = client.streams(section)
                 let (loadedCategories, loadedStreams) = try await (categories, streams)
+                guard let self else { return }
                 await MainActor.run {
-                    guard let self else { return }
                     self.categories[section] = loadedCategories
                     self.streams[section] = loadedStreams
                     self.loadingSections.remove(section)
                 }
             } catch {
+                guard let self else { return }
                 await MainActor.run {
-                    guard let self else { return }
                     self.sectionErrors[section] = Self.message(for: error)
                     self.loadingSections.remove(section)
                 }
@@ -367,9 +368,9 @@ public final class TVModel: ObservableObject {
         guard let client, let stream = nowPlaying?.stream, stream.section == .live else { return }
         guideTask = Task { [weak self] in
             let listings = (try? await client.shortEPG(streamID: stream.streamID)) ?? []
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let self else { return }
             await MainActor.run {
-                guard let self, self.nowPlaying?.stream == stream else { return }
+                guard self.nowPlaying?.stream == stream else { return }
                 self.guide = listings.filter { $0.end > Date() }
             }
         }

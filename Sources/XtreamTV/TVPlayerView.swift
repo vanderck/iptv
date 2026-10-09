@@ -117,38 +117,7 @@ struct TVPlayerView: View {
                         }
                     }
 
-                    if let now = model.guide.first {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(now.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                                    Spacer()
-                                    Text("\(now.start.formatted(date: .omitted, time: .shortened)) – \(now.end.formatted(date: .omitted, time: .shortened))")
-                                        .font(.system(size: 14).monospacedDigit())
-                                        .foregroundStyle(TVStyle.secondaryText)
-                                }
-                                ProgressView(value: now.progress(at: context.date))
-                                    .progressViewStyle(.linear)
-                                    .tint(.white)
-                            }
-                        }
-                        if !now.description.isEmpty {
-                            Text(now.description)
-                                .font(.system(size: 14))
-                                .foregroundStyle(TVStyle.secondaryText)
-                                .lineLimit(2)
-                        }
-                        if model.guide.count > 1 {
-                            let next = model.guide[1]
-                            Text("Next: \(next.title) at \(next.start.formatted(date: .omitted, time: .shortened))")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(TVStyle.secondaryText)
-                        }
-                    } else {
-                        Text("No guide information")
-                            .font(.system(size: 15))
-                            .foregroundStyle(TVStyle.secondaryText)
-                    }
+                    TVGuideSummary(guide: model.guide)
                 }
 
                 VStack(spacing: 10) {
@@ -195,6 +164,62 @@ struct TVPlayerView: View {
 
     private func toggleFullScreen() {
         NSApp.keyWindow?.toggleFullScreen(nil)
+    }
+}
+
+/// Now and next from the short EPG, with live progress through the current programme.
+struct TVGuideSummary: View {
+    let guide: [XtreamProgramme]
+
+    var body: some View {
+        if let now = guide.first {
+            VStack(alignment: .leading, spacing: 6) {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    TVProgrammeProgress(programme: now, date: context.date)
+                }
+                if !now.description.isEmpty {
+                    Text(now.description)
+                        .font(.system(size: 14))
+                        .foregroundStyle(TVStyle.secondaryText)
+                        .lineLimit(2)
+                }
+                if guide.count > 1 {
+                    Text("Next: \(guide[1].title) at \(Self.time(guide[1].start))")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(TVStyle.secondaryText)
+                }
+            }
+        } else {
+            Text("No guide information")
+                .font(.system(size: 15))
+                .foregroundStyle(TVStyle.secondaryText)
+        }
+    }
+
+    static func time(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+}
+
+struct TVProgrammeProgress: View {
+    let programme: XtreamProgramme
+    let date: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(programme.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text(TVGuideSummary.time(programme.start) + " – " + TVGuideSummary.time(programme.end))
+                    .font(.system(size: 14).monospacedDigit())
+                    .foregroundStyle(TVStyle.secondaryText)
+            }
+            ProgressView(value: programme.progress(at: date))
+                .progressViewStyle(.linear)
+                .tint(.white)
+        }
     }
 }
 
