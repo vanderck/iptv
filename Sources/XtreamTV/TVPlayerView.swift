@@ -1,0 +1,227 @@
+import Foundation
+import M3UKit
+
+#if os(macOS) && canImport(SwiftUI) && canImport(AVKit)
+import SwiftUI
+import AVKit
+
+/// Full-window playback. Movies and episodes get AVKit's own floating
+/// transport; live channels get a tvOS-style info banner with the guide, and
+/// the arrow keys change channel like the remote's swipe.
+struct TVPlayerView: View {
+    @ObservedObject var model: TVModel
+
+    @State private var showsOverlay = true
+    @State private var hideTask: Task<Void, Never>?
+    @FocusState private var focused: Bool
+
+    private var isLive: Bool { model.nowPlaying?.item.isLive ?? false }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            PlayerLayerView(player: model.engine.player, showsControls: !isLive)
+                .ignoresSafeArea()
+
+            if let playing = model.nowPlaying {
+                if isLive {
+                    liveBanner(playing)
+                        .opacity(showsOverlay ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.3), value: showsOverlay)
+                }
+                topBar(playing)
+                    .opacity(showsOverlay ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.3), value: showsOverlay)
+            }
+
+            if let error = model.playbackError {
+                TVMessage(symbol: "exclamationmark.triangle", title: "Playback Failed", message: error) {
+                    TVPillButton(title: "Close", action: model.stopPlayback)
+                }
+                .background(.black.opacity(0.7))
+            }
+        }
+        .focusable()
+        .focused($focused)
+        .onAppear {
+            focused = true
+            pokeOverlay()
+        }
+        .onChange(of: model.nowPlaying) { _ in pokeOverlay() }
+        .onContinuousHover { _ in pokeOverlay() }
+        .onExitCommand { model.stopPlayback() }
+        .onMoveCommand { direction in
+            pokeOverlay()
+            guard isLive else { return }
+            switch direction {
+            case .up, .left: model.zap(by: -1)
+            case .down, .right: model.zap(by: 1)
+            @unknown default: break
+            }
+        }
+        .onKeyboardActivate { model.togglePause(); pokeOverlay() }
+        .onDisappear { hideTask?.cancel() }
+    }
+
+    // MARK: Overlays
+
+    private func topBar(_ playing: TVModel.NowPlaying) -> some View {
+        VStack {
+            HStack {
+                TVFocusable(scale: 1.1, action: model.stopPlayback) { hovered in
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(hovered ? Color.black : Color.white)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(hovered ? Color.white : Color.black.opacity(0.5)))
+                }
+                Spacer()
+                TVFocusable(scale: 1.1, action: toggleFullScreen) { hovered in
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(hovered ? Color.black : Color.white)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(hovered ? Color.white : Color.black.opacity(0.5)))
+                }
+            }
+            .padding(24)
+            Spacer()
+        }
+    }
+
+    /// The tvOS live banner: logo, channel, what's on now with progress, and next.
+    private func liveBanner(_ playing: TVModel.NowPlaying) -> some View {
+        VStack {
+            Spacer()
+            HStack(alignment: .center, spacing: 22) {
+                RemoteImage(url: playing.stream?.iconURL, contentMode: .fit) {
+                    Image(systemName: "tv").font(.system(size: 30)).foregroundStyle(TVStyle.secondaryText)
+                }
+                .frame(width: 110, height: 70)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.1)))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Text("LIVE")
+                            .font(.system(size: 11, weight: .heavy))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color.red))
+                        Text(playing.item.displayName)
+                            .font(.system(size: 22, weight: .bold))
+                            .lineLimit(1)
+                        if let subtitle = playing.subtitle {
+                            Text(subtitle).foregroundStyle(TVStyle.secondaryText)
+                        }
+                    }
+
+                    if let now = model.guide.first {
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(now.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                                    Spacer()
+                                    Text("\(now.start.formatted(date: .omitted, time: .shortened)) – \(now.end.formatted(date: .omitted, time: .shortened))")
+                                        .font(.system(size: 14).monospacedDigit())
+                                        .foregroundStyle(TVStyle.secondaryText)
+                                }
+                                ProgressView(value: now.progress(at: context.date))
+                                    .progressViewStyle(.linear)
+                                    .tint(.white)
+                            }
+                        }
+                        if !now.description.isEmpty {
+                            Text(now.description)
+                                .font(.system(size: 14))
+                                .foregroundStyle(TVStyle.secondaryText)
+                                .lineLimit(2)
+                        }
+                        if model.guide.count > 1 {
+                            let next = model.guide[1]
+                            Text("Next: \(next.title) at \(next.start.formatted(date: .omitted, time: .shortened))")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(TVStyle.secondaryText)
+                        }
+                    } else {
+                        Text("No guide information")
+                            .font(.system(size: 15))
+                            .foregroundStyle(TVStyle.secondaryText)
+                    }
+                }
+
+                VStack(spacing: 10) {
+                    TVFocusable(scale: 1.1, action: { model.zap(by: -1) }) { hovered in
+                        roundIcon("chevron.up", hovered: hovered)
+                    }
+                    TVFocusable(scale: 1.1, action: { model.togglePause() }) { hovered in
+                        roundIcon(model.engine.isPlaying ? "pause.fill" : "play.fill", hovered: hovered)
+                    }
+                    TVFocusable(scale: 1.1, action: { model.zap(by: 1) }) { hovered in
+                        roundIcon("chevron.down", hovered: hovered)
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 980)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .environment(\.colorScheme, .dark)
+            .padding(.horizontal, 40)
+            .padding(.bottom, 40)
+        }
+    }
+
+    private func roundIcon(_ name: String, hovered: Bool) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(hovered ? Color.black : Color.white)
+            .frame(width: 36, height: 36)
+            .background(Circle().fill(hovered ? Color.white : Color.white.opacity(0.12)))
+    }
+
+    // MARK: Behaviour
+
+    /// Shows the overlays, then hides them after a few idle seconds.
+    private func pokeOverlay() {
+        showsOverlay = true
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            showsOverlay = false
+        }
+    }
+
+    private func toggleFullScreen() {
+        NSApp.keyWindow?.toggleFullScreen(nil)
+    }
+}
+
+/// `AVPlayerView` directly, because SwiftUI's `VideoPlayer` cannot hide its
+/// controls for live streams or show the floating macOS transport.
+struct PlayerLayerView: NSViewRepresentable {
+    let player: AVPlayer
+    let showsControls: Bool
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.player = player
+        view.videoGravity = .resizeAspect
+        view.allowsPictureInPicturePlayback = true
+        view.showsFullScreenToggleButton = false
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+        configure(view)
+    }
+
+    private func configure(_ view: AVPlayerView) {
+        view.controlsStyle = showsControls ? .floating : .none
+    }
+}
+
+#endif
