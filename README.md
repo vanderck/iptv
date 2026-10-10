@@ -184,12 +184,14 @@ watched live in `UserDefaults`. Live channels are requested as HLS when the acco
 allows it, because AVFoundation cannot play raw MPEG-TS over HTTP. The bundled
 `Info.plist` allows plain-HTTP loads, since most panels do not serve HTTPS.
 
-AVFoundation plays HLS and MP4 but not MKV, AVI, or raw MPEG-TS. Install
-[IINA](https://iina.io) or [VLC](https://www.videolan.org) (or `brew install mpv`)
-and Settings → Player offers them: **Automatic** (the default) plays what AVKit
-can in the app and hands everything else, including any stream AVKit rejects, to
-the external player; or pick one player for everything. Right-click any card to
-play that one stream in a specific player.
+AVFoundation plays HLS and MP4 but not MKV, AVI, or raw MPEG-TS, so the app also
+embeds libmpv (the engine inside IINA) through [MPVKit](https://github.com/mpvkit/MPVKit),
+which Swift Package Manager downloads on the first build — no Homebrew needed.
+Settings → Player: **Automatic** (the default) uses Apple's player where it can and
+mpv in-app for everything else, including any stream Apple's player rejects;
+**mpv (in app)** uses mpv for everything; **Apple only** never uses mpv. If IINA or
+VLC is installed it is offered too, and right-clicking a card plays that one stream
+in it. MPVKit is used in its GPL build, which matters only if you redistribute the app.
 
 The API client is in `M3UKit` and works on Linux too:
 

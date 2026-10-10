@@ -21,12 +21,22 @@ struct TVPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            PlayerLayerView(player: model.engine.player, showsControls: !isLive)
-                .ignoresSafeArea()
+            if model.nowPlaying?.usesMPV == true, let mpv = model.mpvEngine {
+                MPVVideoView(engine: mpv)
+                    .ignoresSafeArea()
+            } else {
+                PlayerLayerView(player: model.engine.player, showsControls: !isLive)
+                    .ignoresSafeArea()
+            }
 
             if let playing = model.nowPlaying {
                 if isLive {
                     liveBanner(playing)
+                        .opacity(showsOverlay ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.3), value: showsOverlay)
+                } else if playing.usesMPV {
+                    // mpv has no AVKit transport; give it a minimal one.
+                    mpvTransport
                         .opacity(showsOverlay ? 1 : 0)
                         .animation(.easeInOut(duration: 0.3), value: showsOverlay)
                 }
@@ -60,7 +70,14 @@ struct TVPlayerView: View {
         .onExitCommand { model.stopPlayback() }
         .onMoveCommand { direction in
             pokeOverlay()
-            guard isLive else { return }
+            guard isLive else {
+                switch direction {
+                case .left: model.seek(by: -10)
+                case .right: model.seek(by: 10)
+                default: break
+                }
+                return
+            }
             switch direction {
             case .up, .left: model.zap(by: -1)
             case .down, .right: model.zap(by: 1)
@@ -132,7 +149,7 @@ struct TVPlayerView: View {
                         roundIcon("chevron.up", hovered: hovered)
                     }
                     TVFocusable(scale: 1.1, action: { model.togglePause() }) { hovered in
-                        roundIcon(model.engine.isPlaying ? "pause.fill" : "play.fill", hovered: hovered)
+                        roundIcon(model.activeEngine.isPlaying ? "pause.fill" : "play.fill", hovered: hovered)
                     }
                     TVFocusable(scale: 1.1, action: { model.zap(by: 1) }) { hovered in
                         roundIcon("chevron.down", hovered: hovered)
@@ -144,6 +161,27 @@ struct TVPlayerView: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .environment(\.colorScheme, .dark)
             .padding(.horizontal, 40)
+            .padding(.bottom, 40)
+        }
+    }
+
+    private var mpvTransport: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 18) {
+                TVFocusable(scale: 1.1, action: { model.seek(by: -10) }) { hovered in
+                    roundIcon("gobackward.10", hovered: hovered)
+                }
+                TVFocusable(scale: 1.1, action: { model.togglePause() }) { hovered in
+                    roundIcon(model.activeEngine.isPlaying ? "pause.fill" : "play.fill", hovered: hovered)
+                }
+                TVFocusable(scale: 1.1, action: { model.seek(by: 10) }) { hovered in
+                    roundIcon("goforward.10", hovered: hovered)
+                }
+            }
+            .padding(14)
+            .background(.ultraThinMaterial, in: Capsule())
+            .environment(\.colorScheme, .dark)
             .padding(.bottom, 40)
         }
     }

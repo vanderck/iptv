@@ -582,6 +582,7 @@ struct TVPlayerPicker: View {
         return PlayerChoice.allCases.filter { choice in
             switch choice {
             case .automatic, .builtIn: return true
+            case .inApp: return model.mpvEngine != nil
             default: return installed.contains(choice.rawValue)
             }
         }
@@ -614,15 +615,13 @@ struct TVPlayerPicker: View {
     }
 
     private var explanation: String {
-        if model.installedPlayers.isEmpty {
-            return "The built-in player handles HLS and MP4. For MKV, AVI, and raw TS streams, install IINA (iina.io) or VLC (videolan.org) and they will appear here."
-        }
-        let names = model.installedPlayers.map(\.displayName).joined(separator: ", ")
         switch model.playerChoice {
         case .automatic:
-            return "HLS and MP4 play in the app; MKV, AVI, TS, and anything the built-in player rejects open in \(model.installedPlayers[0].displayName). Installed: \(names)."
+            return "HLS and MP4 play through Apple's player; MKV, AVI, raw TS, and anything it rejects play in the app through mpv."
         case .builtIn:
-            return "Everything plays in the app. Formats AVFoundation cannot decode will show an error."
+            return "Everything plays through Apple's player. Formats it cannot decode will show an error."
+        case .inApp:
+            return "Everything plays in the app through mpv, the engine IINA uses."
         default:
             return "Every stream opens in \(model.playerChoice.title). Right-click a card to pick a player for one stream."
         }

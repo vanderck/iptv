@@ -8,9 +8,12 @@ import AVFoundation
 
 /// Which player opens streams.
 public enum PlayerChoice: String, CaseIterable, Identifiable {
-    /// AVKit for what it can play, an installed external player for the rest.
+    /// AVKit for what it can play, in-app mpv for the rest.
     case automatic
+    /// AVKit only.
     case builtIn
+    /// In-app mpv for everything.
+    case inApp
     case iina
     case vlc
     case mpv
@@ -20,7 +23,8 @@ public enum PlayerChoice: String, CaseIterable, Identifiable {
     public var title: String {
         switch self {
         case .automatic: return "Automatic"
-        case .builtIn: return "Built-in"
+        case .builtIn: return "Apple only"
+        case .inApp: return "mpv (in app)"
         case .iina: return "IINA"
         case .vlc: return "VLC"
         case .mpv: return "mpv"
@@ -85,6 +89,8 @@ public final class TVModel: ObservableObject {
         /// The catalog entry, for live channel zapping and EPG.
         public var stream: XtreamStream?
         public var subtitle: String?
+        /// Playing through in-app mpv rather than AVKit.
+        public var usesMPV = false
     }
 
     @Published public private(set) var phase: Phase = .signedOut
@@ -121,6 +127,8 @@ public final class TVModel: ObservableObject {
     private var externalEngine: ExternalPlayerEngine?
 
     public let engine: AVPlaybackEngine
+    /// In-app libmpv, for formats AVKit cannot play.
+    public let mpvEngine: MPVPlaybackEngine?
     public private(set) var client: XtreamClient?
 
     private var guideTask: Task<Void, Never>?
@@ -138,20 +146,28 @@ public final class TVModel: ObservableObject {
         favorites = Set(UserDefaults.standard.stringArray(forKey: Self.favoritesKey) ?? [])
         recents = UserDefaults.standard.stringArray(forKey: Self.recentsKey) ?? []
         installedPlayers = ExternalPlayer.installed()
+        mpvEngine = MPVPlaybackEngine()
         playerChoice = UserDefaults.standard.string(forKey: Self.playerKey)
             .flatMap(PlayerChoice.init(rawValue:)) ?? .automatic
 
         engine.onPlaybackFailed = { [weak self] error in
             guard let self else { return }
             Task { @MainActor in
-                // In automatic mode a stream AVFoundation rejects goes straight
-                // to an external player instead of showing an error.
-                if self.playerChoice == .automatic, self.nowPlaying != nil, !self.installedPlayers.isEmpty {
+                // In automatic mode a stream AVFoundation rejects is retried
+                // in mpv instead of showing an error.
+                if self.playerChoice == .automatic, let playing = self.nowPlaying, !playing.usesMPV,
+                   let mpv = self.mpvEngine {
+                    self.engine.stop()
+                    self.start(playing, mpv: mpv)
+                } else if self.playerChoice == .automatic, self.nowPlaying != nil, !self.installedPlayers.isEmpty {
                     self.openCurrentExternally()
                 } else {
                     self.playbackError = error.localizedDescription
                 }
             }
+        }
+        mpvEngine?.onPlaybackFailed = { [weak self] message in
+            self?.playbackError = message
         }
     }
 
@@ -352,14 +368,22 @@ public final class TVModel: ObservableObject {
         )
         remember(stream)
 
-        if let external = player ?? externalPlayer(for: builtInItem) {
+        switch route(for: builtInItem, forced: player) {
+        case let .external(external):
             // External players cope with raw MPEG-TS better than with the
             // panel's on-the-fly HLS remux, so ask for TS when it is allowed.
             let item = stream.section == .live && liveAllowsTS
                 ? client.playlistItem(for: stream, format: "ts")
                 : builtInItem
             startExternal(item, in: external)
-        } else {
+        case let .mpv(mpv):
+            var inApp = playing
+            if stream.section == .live, liveAllowsTS {
+                inApp.item = client.playlistItem(for: stream, format: "ts")
+            }
+            start(inApp, mpv: mpv)
+            refreshGuide()
+        case .avkit:
             start(playing)
             refreshGuide()
         }
@@ -369,14 +393,15 @@ public final class TVModel: ObservableObject {
         guard let client else { return }
         let item = client.playlistItem(for: episode, seriesName: series.name)
         remember(series)
-        if let external = player ?? externalPlayer(for: item) {
-            startExternal(item, in: external)
-        } else {
-            start(NowPlaying(
-                item: item,
-                stream: nil,
-                subtitle: "Season \(episode.season), Episode \(episode.episodeNumber)"
-            ))
+        let playing = NowPlaying(
+            item: item,
+            stream: nil,
+            subtitle: "Season \(episode.season), Episode \(episode.episodeNumber)"
+        )
+        switch route(for: item, forced: player) {
+        case let .external(external): startExternal(item, in: external)
+        case let .mpv(mpv): start(playing, mpv: mpv)
+        case .avkit: start(playing)
         }
     }
 
@@ -391,18 +416,29 @@ public final class TVModel: ObservableObject {
         }
     }
 
-    /// The external player to use for `item`, or `nil` for the built-in one.
-    private func externalPlayer(for item: PlaylistItem) -> ExternalPlayer? {
+    private enum Route {
+        case avkit
+        case mpv(MPVPlaybackEngine)
+        case external(ExternalPlayer)
+    }
+
+    /// Which player handles `item` under the current `playerChoice`.
+    private func route(for item: PlaylistItem, forced: ExternalPlayer?) -> Route {
+        if let forced { return .external(forced) }
+        let avkitCanPlay = Self.builtInExtensions.contains(item.url.pathExtension.lowercased())
         switch playerChoice {
         case .builtIn:
-            return nil
+            return .avkit
+        case .inApp:
+            return mpvEngine.map(Route.mpv) ?? .avkit
         case .automatic:
-            return Self.builtInExtensions.contains(item.url.pathExtension.lowercased())
-                ? nil
-                : installedPlayers.first
+            if avkitCanPlay { return .avkit }
+            if let mpvEngine { return .mpv(mpvEngine) }
+            return installedPlayers.first.map(Route.external) ?? .avkit
         case .iina, .vlc, .mpv:
-            return installedPlayers.first { $0.flavor.rawValue == playerChoice.rawValue }
+            let match = installedPlayers.first { $0.flavor.rawValue == playerChoice.rawValue }
                 ?? installedPlayers.first
+            return match.map(Route.external) ?? .avkit
         }
     }
 
@@ -415,8 +451,24 @@ public final class TVModel: ObservableObject {
         return formats.isEmpty || formats.contains("ts")
     }
 
+    private func start(_ playing: NowPlaying, mpv: MPVPlaybackEngine) {
+        externalEngine?.stop()
+        engine.stop()
+        playbackError = nil
+        guide = []
+        var playing = playing
+        playing.usesMPV = true
+        do {
+            try mpv.play(playing.item)
+            nowPlaying = playing
+        } catch {
+            playbackError = Self.message(for: error)
+        }
+    }
+
     private func start(_ playing: NowPlaying) {
         externalEngine?.stop()
+        mpvEngine?.stop()
         playbackError = nil
         guide = []
         do {
@@ -456,14 +508,28 @@ public final class TVModel: ObservableObject {
     public func stopPlayback() {
         guideTask?.cancel()
         engine.stop()
+        mpvEngine?.stop()
         nowPlaying = nil
         guide = []
         playbackError = nil
     }
 
+    /// The engine behind what is on screen.
+    public var activeEngine: PlaybackEngine {
+        if nowPlaying?.usesMPV == true, let mpvEngine { return mpvEngine }
+        return engine
+    }
+
     public func togglePause() {
-        if engine.isPlaying { engine.pause() } else { engine.resume() }
+        let active = activeEngine
+        if active.isPlaying { active.pause() } else { active.resume() }
         objectWillChange.send()
+    }
+
+    /// Skip back or forward in a movie or episode playing through mpv.
+    public func seek(by seconds: Double) {
+        guard nowPlaying?.usesMPV == true else { return }
+        mpvEngine?.seek(by: seconds)
     }
 
     /// Channel up/down while watching live TV, staying inside the category.
