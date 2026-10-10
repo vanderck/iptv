@@ -25,7 +25,9 @@ struct TVPlayerView: View {
                 MPVVideoView(engine: mpv)
                     .ignoresSafeArea()
             } else {
-                PlayerLayerView(player: model.engine.player, showsControls: !isLive)
+                // Our own transport (with the scrubber) replaces AVKit's, so
+                // both engines look and behave the same.
+                PlayerLayerView(player: model.engine.player, showsControls: false)
                     .ignoresSafeArea()
             }
 
@@ -34,9 +36,8 @@ struct TVPlayerView: View {
                     liveBanner(playing)
                         .opacity(showsOverlay ? 1 : 0)
                         .animation(.easeInOut(duration: 0.3), value: showsOverlay)
-                } else if playing.usesMPV {
-                    // mpv has no AVKit transport; give it a minimal one.
-                    mpvTransport
+                } else {
+                    vodTransport
                         .opacity(showsOverlay ? 1 : 0)
                         .animation(.easeInOut(duration: 0.3), value: showsOverlay)
                 }
@@ -67,7 +68,15 @@ struct TVPlayerView: View {
         }
         .onChange(of: model.nowPlaying) { _ in pokeOverlay() }
         .onContinuousHover { _ in pokeOverlay() }
-        .onExitCommand { model.stopPlayback() }
+        .onTapGesture(count: 2) { toggleFullScreen() }
+        .onExitCommand {
+            // Esc leaves full screen first, as in QuickTime and TV.
+            if let window = playerWindow, window.styleMask.contains(.fullScreen) {
+                window.toggleFullScreen(nil)
+            } else {
+                model.stopPlayback()
+            }
+        }
         .onMoveCommand { direction in
             pokeOverlay()
             guard isLive else {
@@ -165,22 +174,29 @@ struct TVPlayerView: View {
         }
     }
 
-    private var mpvTransport: some View {
+    /// Movie and episode controls: skip, pause, and a scrubber.
+    private var vodTransport: some View {
         VStack {
             Spacer()
-            HStack(spacing: 18) {
-                TVFocusable(scale: 1.1, action: { model.seek(by: -10) }) { hovered in
-                    roundIcon("gobackward.10", hovered: hovered)
+            VStack(spacing: 14) {
+                HStack(spacing: 18) {
+                    TVFocusable(scale: 1.1, action: { model.seek(by: -10) }) { hovered in
+                        roundIcon("gobackward.10", hovered: hovered)
+                    }
+                    TVFocusable(scale: 1.1, action: { model.togglePause() }) { hovered in
+                        roundIcon(model.activeEngine.isPlaying ? "pause.fill" : "play.fill", hovered: hovered)
+                    }
+                    TVFocusable(scale: 1.1, action: { model.seek(by: 10) }) { hovered in
+                        roundIcon("goforward.10", hovered: hovered)
+                    }
                 }
-                TVFocusable(scale: 1.1, action: { model.togglePause() }) { hovered in
-                    roundIcon(model.activeEngine.isPlaying ? "pause.fill" : "play.fill", hovered: hovered)
-                }
-                TVFocusable(scale: 1.1, action: { model.seek(by: 10) }) { hovered in
-                    roundIcon("goforward.10", hovered: hovered)
-                }
+                TVScrubber(model: model, onInteraction: pokeOverlay)
             }
-            .padding(14)
-            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 980)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 40)
             .environment(\.colorScheme, .dark)
             .padding(.bottom, 40)
         }
@@ -207,8 +223,17 @@ struct TVPlayerView: View {
         }
     }
 
+    /// `keyWindow` is often nil here (the player view grabs focus, and apps
+    /// launched with `swift run` are not always key), so fall back to the
+    /// main or first visible window.
+    private var playerWindow: NSWindow? {
+        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
+    }
+
     private func toggleFullScreen() {
-        NSApp.keyWindow?.toggleFullScreen(nil)
+        guard let window = playerWindow else { return }
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.toggleFullScreen(nil)
     }
 }
 
@@ -265,6 +290,56 @@ struct TVProgrammeProgress: View {
                 .progressViewStyle(.linear)
                 .tint(.white)
         }
+    }
+}
+
+/// A seek bar for movies and episodes, fed by whichever engine is playing.
+struct TVScrubber: View {
+    @ObservedObject var model: TVModel
+    let onInteraction: () -> Void
+
+    /// While dragging, the thumb follows the pointer instead of playback.
+    @State private var dragPosition: Double?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let progress = model.playbackProgress
+            let duration = progress?.duration ?? 0
+            let position = dragPosition ?? progress?.position ?? 0
+
+            HStack(spacing: 14) {
+                Text(Self.format(position))
+                    .frame(minWidth: 56, alignment: .trailing)
+                Slider(
+                    value: Binding(
+                        get: { min(position, max(duration, 1)) },
+                        set: { dragPosition = $0; onInteraction() }
+                    ),
+                    in: 0...max(duration, 1),
+                    onEditingChanged: { editing in
+                        onInteraction()
+                        if !editing, let target = dragPosition {
+                            model.seek(to: target)
+                            dragPosition = nil
+                        }
+                    }
+                )
+                .tint(.white)
+                .disabled(progress == nil)
+                Text("-" + Self.format(max(duration - position, 0)))
+                    .frame(minWidth: 56, alignment: .leading)
+            }
+            .font(.system(size: 13, weight: .medium).monospacedDigit())
+            .foregroundStyle(TVStyle.secondaryText)
+        }
+    }
+
+    static func format(_ seconds: Double) -> String {
+        let total = Int(seconds.isFinite ? max(seconds, 0) : 0)
+        let hours = total / 3600, minutes = total / 60 % 60, secs = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%d:%02d", minutes, secs)
     }
 }
 

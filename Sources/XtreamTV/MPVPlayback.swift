@@ -98,6 +98,16 @@ public final class MPVPlaybackEngine: PlaybackEngine {
         paused = false
     }
 
+    /// Playback position in seconds, when known.
+    public var position: Double? { doubleProperty("time-pos") }
+
+    /// Length in seconds; `nil` for live streams and before the file opens.
+    public var duration: Double? { doubleProperty("duration") }
+
+    public func seek(to seconds: Double) {
+        command(["seek", String(seconds), "absolute"])
+    }
+
     /// Relative seek in seconds, for movies and episodes.
     public func seek(by seconds: Double) {
         command(["seek", String(seconds), "relative"])
@@ -130,6 +140,12 @@ public final class MPVPlaybackEngine: PlaybackEngine {
     private func setOption(_ name: String, _ value: String) {
         guard let mpv else { return }
         mpv_set_option_string(mpv, name, value)
+    }
+
+    private func doubleProperty(_ name: String) -> Double? {
+        guard let mpv else { return nil }
+        var value = 0.0
+        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
     }
 
     private func setProperty(_ name: String, _ value: String) {
