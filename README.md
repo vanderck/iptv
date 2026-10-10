@@ -2,11 +2,12 @@
 
 An M3U/IPTV playlist player written in pure Swift, with no third-party dependencies.
 
-It is three things in one package:
+It is four things in one package:
 
 - **`M3UKit`** — a forgiving parser, model, and writer for extended M3U playlists.
 - **`m3u`** — a command-line player with an interactive full-screen channel browser.
 - **`M3UPlayerUI`** — a SwiftUI player built on AVKit, plus a ready-to-run app target.
+- **`XtreamTV`** — an Xtream Codes player for macOS with an Apple TV–style interface.
 
 ```
 ┌─ M3UKit ──────────────┐   ┌─ M3UPlayback ────────────┐
@@ -154,6 +155,48 @@ session for playback.
 Requires macOS 13 or iOS 16. On Linux the SwiftUI targets compile to nothing and
 the CLI is the player.
 
+## Xtream TV (macOS)
+
+`XtreamTVApp` signs in to an Xtream Codes provider and presents its Live TV,
+Movies, and Series in the look of the Apple TV app:
+
+- a floating, centered tab bar (Home · Live TV · Movies · Series · Search · Settings);
+- a full-bleed hero carousel on Home, then shelves for Up Next, Favorites, new
+  movies and series, and live channels;
+- one shelf per provider category, with posters for movies and series and 16:9
+  logo tiles for channels, which lift and scale with a soft shadow on focus or hover;
+- detail pages with a blurred backdrop, metadata, Play, a season picker, and
+  episode cards;
+- a full-window player: AVKit's floating transport for movies and episodes, and
+  for live TV a tvOS-style banner with what's on now (with progress) and next
+  from the provider's EPG. Arrow keys change channel within the category,
+  Space/Return pauses, Esc closes.
+
+```bash
+swift run XtreamTVApp                  # run straight from the package
+Scripts/make-xtreamtv-app.sh           # or build "build/Xtream TV.app"
+```
+
+Sign in with the server, username, and password from your provider, or paste an
+`…/get.php?username=…&password=…` link into the server field and the credentials
+are picked out of it. The password is kept in the keychain; favorites and recently
+watched live in `UserDefaults`. Live channels are requested as HLS when the account
+allows it, because AVFoundation cannot play raw MPEG-TS over HTTP. The bundled
+`Info.plist` allows plain-HTTP loads, since most panels do not serve HTTPS.
+
+The API client is in `M3UKit` and works on Linux too:
+
+```swift
+let client = XtreamClient(credentials: XtreamCredentials(server: "tv.example:8080",
+                                                         username: "me", password: "pw")!)
+let account = try await client.authenticate()
+let movies = try await client.streams(.movies)
+let item = client.playlistItem(for: movies[0])   // play with any PlaybackEngine
+```
+
+It decodes leniently — ids and ratings as numbers or strings, `[]` where an object
+was expected, base64 EPG text — because Xtream panels disagree on all of it.
+
 ## Testing
 
 ```bash
@@ -174,10 +217,13 @@ caught there.
 
 ```
 Sources/
-  M3UKit/          Attributes, PlaylistItem, Playlist, parser, writer, loader, probe
+  M3UKit/          Attributes, PlaylistItem, Playlist, parser, writer, loader, probe,
+                   Xtream Codes API client
   M3UPlayback/     PlaybackEngine protocol, AVFoundation engine, external-player engine
   M3UPlayerUI/     SwiftUI views and the observable player model
   m3u/             CLI: argument parsing, commands, interactive browser
   M3UPlayerApp/    The SwiftUI app entry point
-Tests/M3UKitTests/ Parser, playlist, writer, and fixture tests
+  XtreamTV/        Apple TV–style SwiftUI interface for Xtream Codes (macOS)
+  XtreamTVApp/     The Xtream TV app entry point
+Tests/M3UKitTests/ Parser, playlist, writer, fixture, and Xtream decoding tests
 ```
