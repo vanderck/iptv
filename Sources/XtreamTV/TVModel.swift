@@ -263,76 +263,31 @@ public final class TVModel: ObservableObject {
         sectionShelves[section] ?? []
     }
 
-    private func rebuildShelves() {
-        var bySection: [XtreamSection: [TVShelf]] = [:]
-        for section in XtreamSection.allCases { bySection[section] = buildShelves(for: section) }
-        sectionShelves = bySection
-        homeShelves = buildHomeShelves()
-        featured = buildFeatured()
-    }
+    private var shelfGeneration = 0
 
-    private func buildShelves(for section: XtreamSection) -> [TVShelf] {
-        let all = streams[section] ?? []
-        var byCategory: [String: [XtreamStream]] = [:]
-        for stream in all {
-            if let id = stream.categoryID { byCategory[id, default: []].append(stream) }
-        }
-        var shelves: [TVShelf] = []
-        let favoriteItems = all.filter { favorites.contains($0.id) }
-        if !favoriteItems.isEmpty {
-            shelves.append(TVShelf(id: "\(section.rawValue)-favorites", title: "Favorites", items: favoriteItems))
-        }
-        if section != .live {
-            let recent = all
-                .filter { $0.added != nil }
-                .sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
-                .prefix(30)
-            if !recent.isEmpty {
-                shelves.append(TVShelf(id: "\(section.rawValue)-new", title: "Recently Added", items: Array(recent)))
+    /// Rebuilds every shelf off the main thread. Catalogs run to tens of
+    /// thousands of entries, and building them inline froze the UI for
+    /// seconds each time a catalog loaded or a favorite changed.
+    private func rebuildShelves() {
+        shelfGeneration += 1
+        let generation = shelfGeneration
+        let input = ShelfBuilder.Input(
+            streams: streams,
+            categories: categories,
+            favorites: favorites,
+            recents: recents
+        )
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let output = ShelfBuilder.build(input)
+            guard let self else { return }
+            await MainActor.run {
+                // A newer rebuild has started; its result wins.
+                guard self.shelfGeneration == generation else { return }
+                self.sectionShelves = output.sections
+                self.homeShelves = output.home
+                self.featured = output.featured
             }
         }
-        for category in categories[section] ?? [] {
-            guard let items = byCategory[category.id], !items.isEmpty else { continue }
-            shelves.append(TVShelf(id: "\(section.rawValue)-\(category.id)", title: category.name, items: items))
-        }
-        return shelves
-    }
-
-    /// The Home page: what you were watching, then a taste of each catalog.
-    private func buildHomeShelves() -> [TVShelf] {
-        var shelves: [TVShelf] = []
-        let index = Dictionary(
-            streams.values.joined().map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let upNext = recents.compactMap { index[$0] }
-        if !upNext.isEmpty { shelves.append(TVShelf(id: "home-recents", title: "Up Next", items: upNext)) }
-
-        let favoriteItems = favorites.compactMap { index[$0] }.sorted { $0.name < $1.name }
-        if !favoriteItems.isEmpty {
-            shelves.append(TVShelf(id: "home-favorites", title: "Favorites", items: favoriteItems))
-        }
-        for (section, title) in [(XtreamSection.movies, "New Movies"), (.series, "New Series")] {
-            let items = (streams[section] ?? [])
-                .sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
-                .prefix(25)
-            if !items.isEmpty { shelves.append(TVShelf(id: "home-\(section.rawValue)", title: title, items: Array(items))) }
-        }
-        if let live = streams[.live], !live.isEmpty {
-            shelves.append(TVShelf(id: "home-live", title: "Live Channels", items: Array(live.prefix(25))))
-        }
-        return shelves
-    }
-
-    /// Something visually rich to headline the Home page.
-    private func buildFeatured() -> [XtreamStream] {
-        let candidates = (streams[.movies] ?? []) + (streams[.series] ?? [])
-        return Array(
-            candidates
-                .filter { $0.backdropURL != nil || $0.iconURL != nil }
-                .sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
-                .prefix(6)
-        )
     }
 
     public func searchResults(in section: XtreamSection) -> [XtreamStream] {
@@ -365,7 +320,7 @@ public final class TVModel: ObservableObject {
         list.insert(stream.id, at: 0)
         recents = Array(list.prefix(Self.recentsLimit))
         defaults.set(recents, forKey: Self.recentsKey)
-        homeShelves = buildHomeShelves()
+        rebuildShelves()
     }
 
     // MARK: - Details

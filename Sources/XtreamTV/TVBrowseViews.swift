@@ -301,7 +301,13 @@ struct TVShelfView: View, Equatable {
     }
 
     static func == (lhs: TVShelfView, rhs: TVShelfView) -> Bool {
-        lhs.shelf == rhs.shelf && lhs.favorites == rhs.favorites
+        // Shelves are rebuilt as fresh arrays, so comparing every item would
+        // walk the whole catalog on the main thread; id and count identify a
+        // shelf's contents well enough, and favorites are compared directly.
+        lhs.shelf.id == rhs.shelf.id
+            && lhs.shelf.items.count == rhs.shelf.items.count
+            && lhs.shelf.items.first?.id == rhs.shelf.items.first?.id
+            && lhs.favorites == rhs.favorites
     }
 
     /// Huge categories are capped so a shelf stays cheap to lay out; the
