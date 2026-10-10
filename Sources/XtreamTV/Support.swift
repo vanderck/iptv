@@ -5,6 +5,7 @@ import M3UKit
 import SwiftUI
 import AppKit
 import Security
+import ImageIO
 
 // MARK: - Keychain
 
@@ -62,6 +63,23 @@ final class ImageCache {
         session = URLSession(configuration: configuration)
     }
 
+    /// Decodes at card size, off the main thread. Providers serve posters at
+    /// full resolution, and decoding those lazily at draw time is what makes
+    /// scrolling stutter.
+    private static func thumbnail(from data: Data, maxPixelSize: Int = 640) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return NSImage(data: data)
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+
     func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
 
     func load(_ url: URL) async -> NSImage? {
@@ -70,7 +88,7 @@ final class ImageCache {
         var request = URLRequest(url: url)
         request.setValue(PlaylistLoader.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await session.data(for: request),
-              let image = NSImage(data: data)
+              let image = Self.thumbnail(from: data)
         else { return nil }
         cache.setObject(image, forKey: url as NSURL)
         return image
