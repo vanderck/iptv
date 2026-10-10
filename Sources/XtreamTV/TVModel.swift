@@ -526,10 +526,43 @@ public final class TVModel: ObservableObject {
         objectWillChange.send()
     }
 
-    /// Skip back or forward in a movie or episode playing through mpv.
+    /// Position and length of the movie or episode on screen, in seconds;
+    /// `nil` for live TV or while the length is still unknown.
+    public var playbackProgress: (position: Double, duration: Double)? {
+        guard let playing = nowPlaying, !playing.item.isLive else { return nil }
+        if playing.usesMPV, let mpvEngine {
+            guard let duration = mpvEngine.duration, duration > 0 else { return nil }
+            return (mpvEngine.position ?? 0, duration)
+        }
+        let duration = engine.player.currentItem?.duration.seconds ?? .nan
+        guard duration.isFinite, duration > 0 else { return nil }
+        let position = engine.player.currentTime().seconds
+        return (position.isFinite ? position : 0, duration)
+    }
+
+    /// Jump to an absolute position in the movie or episode on screen.
+    public func seek(to seconds: Double) {
+        guard let playing = nowPlaying, !playing.item.isLive else { return }
+        let target = max(0, seconds)
+        if playing.usesMPV {
+            mpvEngine?.seek(to: target)
+        } else {
+            engine.player.seek(
+                to: CMTime(seconds: target, preferredTimescale: 600),
+                toleranceBefore: .zero,
+                toleranceAfter: .zero
+            )
+        }
+    }
+
+    /// Skip back or forward in the movie or episode on screen.
     public func seek(by seconds: Double) {
-        guard nowPlaying?.usesMPV == true else { return }
-        mpvEngine?.seek(by: seconds)
+        guard let playing = nowPlaying, !playing.item.isLive else { return }
+        if playing.usesMPV {
+            mpvEngine?.seek(by: seconds)
+        } else if let progress = playbackProgress {
+            seek(to: min(progress.position + seconds, progress.duration))
+        }
     }
 
     /// Channel up/down while watching live TV, staying inside the category.
