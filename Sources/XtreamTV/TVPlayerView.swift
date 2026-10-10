@@ -71,8 +71,8 @@ struct TVPlayerView: View {
         .onTapGesture(count: 2) { toggleFullScreen() }
         .onExitCommand {
             // Esc leaves full screen first, as in QuickTime and TV.
-            if let window = playerWindow, window.styleMask.contains(.fullScreen) {
-                window.toggleFullScreen(nil)
+            if FullScreen.isActive(playerWindow) {
+                FullScreen.toggle(playerWindow)
             } else {
                 model.stopPlayback()
             }
@@ -231,9 +231,7 @@ struct TVPlayerView: View {
     }
 
     private func toggleFullScreen() {
-        guard let window = playerWindow else { return }
-        window.collectionBehavior.insert(.fullScreenPrimary)
-        window.toggleFullScreen(nil)
+        FullScreen.toggle(playerWindow)
     }
 }
 
@@ -289,6 +287,45 @@ struct TVProgrammeProgress: View {
             ProgressView(value: programme.progress(at: date))
                 .progressViewStyle(.linear)
                 .tint(.white)
+        }
+    }
+}
+
+/// Full screen that works however the app was launched.
+///
+/// The standard `toggleFullScreen` did nothing in some setups (an unbundled
+/// binary from `swift run`, or a window SwiftUI created without full-screen
+/// support), so if the window has not gone full screen shortly after asking,
+/// the window's content is put into full-screen mode directly.
+enum FullScreen {
+    private static weak var fallbackView: NSView?
+
+    static func isActive(_ window: NSWindow?) -> Bool {
+        if fallbackView?.isInFullScreenMode == true { return true }
+        return window?.styleMask.contains(.fullScreen) == true
+    }
+
+    static func toggle(_ window: NSWindow?) {
+        if let view = fallbackView, view.isInFullScreenMode {
+            view.exitFullScreenMode(options: nil)
+            fallbackView = nil
+            return
+        }
+        guard let window else { return }
+        if window.styleMask.contains(.fullScreen) {
+            window.toggleFullScreen(nil)
+            return
+        }
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.toggleFullScreen(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            guard !window.styleMask.contains(.fullScreen),
+                  let content = window.contentView,
+                  let screen = window.screen ?? NSScreen.main
+            else { return }
+            if content.enterFullScreenMode(screen, withOptions: [.fullScreenModeAllScreens: false]) {
+                fallbackView = content
+            }
         }
     }
 }

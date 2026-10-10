@@ -8,7 +8,7 @@ import SwiftUI
 /// with detail pages pushed on top and the player covering everything.
 public struct TVRootView: View {
     @StateObject private var model = TVModel()
-    @State private var path: [XtreamStream] = []
+    @State private var path = NavigationPath()
 
     public init() {}
 
@@ -22,6 +22,9 @@ public struct TVRootView: View {
                     TVTabContainer(model: model, path: $path)
                         .navigationDestination(for: XtreamStream.self) { stream in
                             TVDetailView(model: model, stream: stream)
+                        }
+                        .navigationDestination(for: TVShelf.self) { shelf in
+                            TVCategoryGridView(model: model, shelf: shelf, path: $path)
                         }
                         .toolbar(.hidden, for: .windowToolbar)
                 }
@@ -55,7 +58,7 @@ public struct TVRootView: View {
             ScrollRouter.install()
             model.restoreSession()
         }
-        .onChange(of: model.tab) { _ in path.removeAll() }
+        .onChange(of: model.tab) { _ in path = NavigationPath() }
     }
 }
 
@@ -63,7 +66,7 @@ public struct TVRootView: View {
 
 struct TVTabContainer: View {
     @ObservedObject var model: TVModel
-    @Binding var path: [XtreamStream]
+    @Binding var path: NavigationPath
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -136,7 +139,7 @@ struct TVTabBar: View {
 
 struct TVHomeView: View {
     @ObservedObject var model: TVModel
-    @Binding var path: [XtreamStream]
+    @Binding var path: NavigationPath
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -152,7 +155,8 @@ struct TVHomeView: View {
                     TVLoadingOrEmpty(isLoading: model.isLoadingAnything, message: "Nothing here yet.")
                 }
                 ForEach(shelves) { shelf in
-                    TVShelfView(model: model, shelf: shelf, onSelect: open).equatable()
+                    TVShelfView(model: model, shelf: shelf, onShowAll: { path.append($0) }, onSelect: open)
+                        .equatable()
                 }
             }
             .padding(.bottom, 60)
@@ -246,7 +250,7 @@ struct TVHeroCarousel: View {
 struct TVSectionView: View {
     @ObservedObject var model: TVModel
     let section: XtreamSection
-    @Binding var path: [XtreamStream]
+    @Binding var path: NavigationPath
 
     var body: some View {
         let shelves = model.shelves(for: section)
@@ -264,7 +268,7 @@ struct TVSectionView: View {
                     )
                 }
                 ForEach(shelves) { shelf in
-                    TVShelfView(model: model, shelf: shelf) { stream in
+                    TVShelfView(model: model, shelf: shelf, onShowAll: { path.append($0) }) { stream in
                         if stream.section == .live { model.play(stream) } else { path.append(stream) }
                     }
                     .equatable()
@@ -295,11 +299,18 @@ struct TVShelfView: View, Equatable {
     let shelf: TVShelf
     let favorites: Set<String>
     let onSelect: (XtreamStream) -> Void
+    let onShowAll: ((TVShelf) -> Void)?
 
-    init(model: TVModel, shelf: TVShelf, onSelect: @escaping (XtreamStream) -> Void) {
+    init(
+        model: TVModel,
+        shelf: TVShelf,
+        onShowAll: ((TVShelf) -> Void)? = nil,
+        onSelect: @escaping (XtreamStream) -> Void
+    ) {
         self.model = model
         self.shelf = shelf
         self.favorites = model.favorites
+        self.onShowAll = onShowAll
         self.onSelect = onSelect
     }
 
@@ -314,19 +325,40 @@ struct TVShelfView: View, Equatable {
     }
 
     /// Huge categories are capped so a shelf stays cheap to lay out; the
-    /// rest is reachable through Search.
+    /// title opens the whole category as a grid.
     private let limit = 100
+
+    /// The title, which opens the full category when there is one to open.
+    @ViewBuilder
+    private var header: some View {
+        let label = HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(shelf.title)
+                .font(.system(size: 22, weight: .semibold))
+            Text("\(shelf.items.count)")
+                .font(.system(size: 15, weight: .medium).monospacedDigit())
+                .foregroundStyle(TVStyle.secondaryText)
+        }
+        if let onShowAll {
+            TVFocusable(scale: 1.02, action: { onShowAll(shelf) }) { hovered in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    label
+                    Text("See All")
+                        .font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(hovered ? Color.white : Color.white.opacity(0.92))
+                .padding(.vertical, 4)
+            }
+        } else {
+            label
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(shelf.title)
-                    .font(.system(size: 22, weight: .semibold))
-                Text("\(shelf.items.count)")
-                    .font(.system(size: 15, weight: .medium).monospacedDigit())
-                    .foregroundStyle(TVStyle.secondaryText)
-            }
-            .padding(.horizontal, TVStyle.horizontalInset)
+            header
+                .padding(.horizontal, TVStyle.horizontalInset)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 28) {
@@ -469,11 +501,69 @@ struct TVMetadataLine: View {
     }
 }
 
+// MARK: - Category grid
+
+/// Every title in one category, as a grid: what "See All" opens.
+struct TVCategoryGridView: View {
+    @ObservedObject var model: TVModel
+    let shelf: TVShelf
+    @Binding var path: NavigationPath
+
+    @Environment(\.dismiss) private var dismiss
+
+    private var isLive: Bool { shelf.items.first?.section == .live }
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(shelf.title).font(.system(size: 34, weight: .bold))
+                    Text("\(shelf.items.count)")
+                        .font(.system(size: 18, weight: .medium).monospacedDigit())
+                        .foregroundStyle(TVStyle.secondaryText)
+                }
+                .padding(.top, 80)
+
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: isLive ? 250 : 170, maximum: isLive ? 280 : 190), spacing: 28)],
+                    alignment: .leading,
+                    spacing: 36
+                ) {
+                    ForEach(shelf.items) { stream in
+                        TVCard(
+                            model: model,
+                            stream: stream,
+                            isFavorite: model.favorites.contains(stream.id)
+                        ) {
+                            if stream.section == .live { model.play(stream) } else { path.append(stream) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, TVStyle.horizontalInset)
+            .padding(.bottom, 60)
+        }
+        .background(TVStyle.background)
+        .overlay(alignment: .topLeading) {
+            TVFocusable(scale: 1.1, action: { dismiss() }) { focused in
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(focused ? Color.black : Color.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(focused ? Color.white : Color.black.opacity(0.4)))
+            }
+            .padding(24)
+        }
+        .onExitCommand { dismiss() }
+        .navigationBarBackButtonHidden(true)
+    }
+}
+
 // MARK: - Search
 
 struct TVSearchView: View {
     @ObservedObject var model: TVModel
-    @Binding var path: [XtreamStream]
+    @Binding var path: NavigationPath
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
