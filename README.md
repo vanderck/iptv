@@ -191,7 +191,7 @@ Settings → Player: **Automatic** (the default) uses Apple's player where it ca
 mpv in-app for everything else, including any stream Apple's player rejects;
 **mpv (in app)** uses mpv for everything; **Apple only** never uses mpv. If IINA or
 VLC is installed it is offered too, and right-clicking a card plays that one stream
-in it. MPVKit's frameworks are LGPL.
+in it. MPVKit is used in its GPL build, which matters only if you redistribute the app.
 
 The API client is in `M3UKit` and works on Linux too:
 

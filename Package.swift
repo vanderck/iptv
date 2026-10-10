@@ -1,6 +1,25 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
+// libmpv + FFmpeg as prebuilt frameworks, so Xtream TV can play MKV, AVI, and
+// raw TS in-app without Homebrew. Declared only on macOS: the frameworks are
+// Apple-only, and resolving them crashes SwiftPM on Linux.
+//
+// The GPL product is deliberate: MPVKit's LGPL and GPL builds both ship a
+// framework named Libavformat, SwiftPM links the GPL one either way, and only
+// the GPL product brings the Samba library it needs.
+#if os(macOS)
+let mpvDependencies: [Package.Dependency] = [
+    .package(url: "https://github.com/mpvkit/MPVKit", exact: "1.0.0"),
+]
+let mpvProducts: [Target.Dependency] = [
+    .product(name: "MPVKit-GPL", package: "MPVKit"),
+]
+#else
+let mpvDependencies: [Package.Dependency] = []
+let mpvProducts: [Target.Dependency] = []
+#endif
+
 let package = Package(
     name: "M3UPlayer",
     platforms: [
@@ -16,11 +35,7 @@ let package = Package(
         .executable(name: "M3UPlayerApp", targets: ["M3UPlayerApp"]),
         .executable(name: "XtreamTVApp", targets: ["XtreamTVApp"]),
     ],
-    dependencies: [
-        // libmpv + FFmpeg as prebuilt frameworks, so Xtream TV can play MKV,
-        // AVI, and raw TS in-app without Homebrew. LGPL build.
-        .package(url: "https://github.com/mpvkit/MPVKit", exact: "1.0.0"),
-    ],
+    dependencies: mpvDependencies,
     targets: [
         .target(name: "M3UKit"),
         .target(name: "M3UPlayback", dependencies: ["M3UKit"]),
@@ -32,8 +47,7 @@ let package = Package(
             dependencies: [
                 "M3UKit",
                 "M3UPlayback",
-                .product(name: "MPVKit", package: "MPVKit", condition: .when(platforms: [.macOS])),
-            ]
+            ] + mpvProducts
         ),
         .executableTarget(name: "XtreamTVApp", dependencies: ["XtreamTV"]),
         .testTarget(
@@ -43,3 +57,4 @@ let package = Package(
         ),
     ]
 )
+
