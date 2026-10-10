@@ -6,6 +6,40 @@ import M3UPlayback
 import SwiftUI
 import AVFoundation
 
+/// Which player opens streams.
+public enum PlayerChoice: String, CaseIterable, Identifiable {
+    /// AVKit for what it can play, an installed external player for the rest.
+    case automatic
+    case builtIn
+    case iina
+    case vlc
+    case mpv
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .builtIn: return "Built-in"
+        case .iina: return "IINA"
+        case .vlc: return "VLC"
+        case .mpv: return "mpv"
+        }
+    }
+}
+
+extension ExternalPlayer {
+    public var displayName: String {
+        switch flavor {
+        case .iina: return "IINA"
+        case .vlc: return "VLC"
+        case .mpv: return "mpv"
+        case .ffplay: return "ffplay"
+        case .mplayer: return "MPlayer"
+        }
+    }
+}
+
 /// One horizontal row on a browse page.
 public struct TVShelf: Identifiable, Hashable {
     public var id: String
@@ -71,6 +105,21 @@ public final class TVModel: ObservableObject {
 
     @Published public var searchText = ""
 
+    /// Shelves are derived from catalogs of tens of thousands of entries, so
+    /// they are built once per change rather than on every render.
+    @Published public private(set) var sectionShelves: [XtreamSection: [TVShelf]] = [:]
+    @Published public private(set) var homeShelves: [TVShelf] = []
+    @Published public private(set) var featured: [XtreamStream] = []
+
+    /// Which player opens streams; see `PlayerChoice`.
+    @Published public var playerChoice: PlayerChoice {
+        didSet { defaults.set(playerChoice.rawValue, forKey: Self.playerKey) }
+    }
+
+    /// External players found on this Mac, best first.
+    public let installedPlayers: [ExternalPlayer]
+    private var externalEngine: ExternalPlayerEngine?
+
     public let engine: AVPlaybackEngine
     public private(set) var client: XtreamClient?
 
@@ -81,17 +130,27 @@ public final class TVModel: ObservableObject {
     private static let usernameKey = "XtreamTV.username"
     private static let favoritesKey = "XtreamTV.favorites"
     private static let recentsKey = "XtreamTV.recents"
+    private static let playerKey = "XtreamTV.player"
     private static let recentsLimit = 30
 
     public init(engine: AVPlaybackEngine = AVPlaybackEngine()) {
         self.engine = engine
         favorites = Set(UserDefaults.standard.stringArray(forKey: Self.favoritesKey) ?? [])
         recents = UserDefaults.standard.stringArray(forKey: Self.recentsKey) ?? []
+        installedPlayers = ExternalPlayer.installed()
+        playerChoice = UserDefaults.standard.string(forKey: Self.playerKey)
+            .flatMap(PlayerChoice.init(rawValue:)) ?? .automatic
 
         engine.onPlaybackFailed = { [weak self] error in
             guard let self else { return }
             Task { @MainActor in
-                self.playbackError = error.localizedDescription
+                // In automatic mode a stream AVFoundation rejects goes straight
+                // to an external player instead of showing an error.
+                if self.playerChoice == .automatic, self.nowPlaying != nil, !self.installedPlayers.isEmpty {
+                    self.openCurrentExternally()
+                } else {
+                    self.playbackError = error.localizedDescription
+                }
             }
         }
     }
@@ -152,6 +211,7 @@ public final class TVModel: ObservableObject {
         categories = [:]
         streams = [:]
         sectionErrors = [:]
+        rebuildShelves()
         phase = .signedOut
     }
 
@@ -181,6 +241,7 @@ public final class TVModel: ObservableObject {
                 await MainActor.run {
                     self.categories[section] = loadedCategories
                     self.streams[section] = loadedStreams
+                    self.rebuildShelves()
                     self.loadingSections.remove(section)
                 }
             } catch {
@@ -199,6 +260,18 @@ public final class TVModel: ObservableObject {
 
     /// One shelf per category, in the panel's order, skipping empty ones.
     public func shelves(for section: XtreamSection) -> [TVShelf] {
+        sectionShelves[section] ?? []
+    }
+
+    private func rebuildShelves() {
+        var bySection: [XtreamSection: [TVShelf]] = [:]
+        for section in XtreamSection.allCases { bySection[section] = buildShelves(for: section) }
+        sectionShelves = bySection
+        homeShelves = buildHomeShelves()
+        featured = buildFeatured()
+    }
+
+    private func buildShelves(for section: XtreamSection) -> [TVShelf] {
         let all = streams[section] ?? []
         var byCategory: [String: [XtreamStream]] = [:]
         for stream in all {
@@ -226,7 +299,7 @@ public final class TVModel: ObservableObject {
     }
 
     /// The Home page: what you were watching, then a taste of each catalog.
-    public var homeShelves: [TVShelf] {
+    private func buildHomeShelves() -> [TVShelf] {
         var shelves: [TVShelf] = []
         let index = Dictionary(
             streams.values.joined().map { ($0.id, $0) },
@@ -252,7 +325,7 @@ public final class TVModel: ObservableObject {
     }
 
     /// Something visually rich to headline the Home page.
-    public var featured: [XtreamStream] {
+    private func buildFeatured() -> [XtreamStream] {
         let candidates = (streams[.movies] ?? []) + (streams[.series] ?? [])
         return Array(
             candidates
@@ -284,6 +357,7 @@ public final class TVModel: ObservableObject {
             favorites.insert(stream.id)
         }
         defaults.set(Array(favorites), forKey: Self.favoritesKey)
+        rebuildShelves()
     }
 
     private func remember(_ stream: XtreamStream) {
@@ -291,6 +365,7 @@ public final class TVModel: ObservableObject {
         list.insert(stream.id, at: 0)
         recents = Array(list.prefix(Self.recentsLimit))
         defaults.set(recents, forKey: Self.recentsKey)
+        homeShelves = buildHomeShelves()
     }
 
     // MARK: - Details
@@ -306,31 +381,87 @@ public final class TVModel: ObservableObject {
 
     // MARK: - Playback
 
-    public func play(_ stream: XtreamStream, containerExtension: String? = nil) {
+    /// Plays a channel or movie in the player `playerChoice` picks for it.
+    ///
+    /// Pass `player` to force an external player, e.g. from a context menu.
+    public func play(_ stream: XtreamStream, containerExtension: String? = nil, in player: ExternalPlayer? = nil) {
         guard let client else { return }
-        let format = stream.section == .live
+        let builtInFormat = stream.section == .live
             ? account?.preferredLiveFormat
             : containerExtension ?? stream.containerExtension
-        start(NowPlaying(
-            item: client.playlistItem(for: stream, format: format),
+        let builtInItem = client.playlistItem(for: stream, format: builtInFormat)
+        let playing = NowPlaying(
+            item: builtInItem,
             stream: stream,
             subtitle: stream.section == .live ? stream.number.map { "Channel \($0)" } : stream.genre
-        ))
+        )
         remember(stream)
-        refreshGuide()
+
+        if let external = player ?? externalPlayer(for: builtInItem) {
+            // External players cope with raw MPEG-TS better than with the
+            // panel's on-the-fly HLS remux, so ask for TS when it is allowed.
+            let item = stream.section == .live && liveAllowsTS
+                ? client.playlistItem(for: stream, format: "ts")
+                : builtInItem
+            startExternal(item, in: external)
+        } else {
+            start(playing)
+            refreshGuide()
+        }
     }
 
-    public func play(_ episode: XtreamEpisode, of series: XtreamStream) {
+    public func play(_ episode: XtreamEpisode, of series: XtreamStream, in player: ExternalPlayer? = nil) {
         guard let client else { return }
-        start(NowPlaying(
-            item: client.playlistItem(for: episode, seriesName: series.name),
-            stream: nil,
-            subtitle: "Season \(episode.season), Episode \(episode.episodeNumber)"
-        ))
+        let item = client.playlistItem(for: episode, seriesName: series.name)
         remember(series)
+        if let external = player ?? externalPlayer(for: item) {
+            startExternal(item, in: external)
+        } else {
+            start(NowPlaying(
+                item: item,
+                stream: nil,
+                subtitle: "Season \(episode.season), Episode \(episode.episodeNumber)"
+            ))
+        }
+    }
+
+    /// Hands whatever the built-in player is showing to an external player,
+    /// for streams AVFoundation turns out not to handle.
+    public func openCurrentExternally(in player: ExternalPlayer? = nil) {
+        guard let playing = nowPlaying, let external = player ?? installedPlayers.first else { return }
+        if let stream = playing.stream {
+            play(stream, in: external)
+        } else {
+            startExternal(playing.item, in: external)
+        }
+    }
+
+    /// The external player to use for `item`, or `nil` for the built-in one.
+    private func externalPlayer(for item: PlaylistItem) -> ExternalPlayer? {
+        switch playerChoice {
+        case .builtIn:
+            return nil
+        case .automatic:
+            return Self.builtInExtensions.contains(item.url.pathExtension.lowercased())
+                ? nil
+                : installedPlayers.first
+        case .iina, .vlc, .mpv:
+            return installedPlayers.first { $0.flavor.rawValue == playerChoice.rawValue }
+                ?? installedPlayers.first
+        }
+    }
+
+    /// Containers AVFoundation plays; anything else (MKV, AVI, TS, FLV…)
+    /// goes to an external player in automatic mode.
+    private static let builtInExtensions: Set<String> = ["m3u8", "mp4", "m4v", "mov", "mp3", "m4a", "aac"]
+
+    private var liveAllowsTS: Bool {
+        let formats = account?.allowedOutputFormats ?? []
+        return formats.isEmpty || formats.contains("ts")
     }
 
     private func start(_ playing: NowPlaying) {
+        externalEngine?.stop()
         playbackError = nil
         guide = []
         do {
@@ -338,6 +469,32 @@ public final class TVModel: ObservableObject {
             nowPlaying = playing
         } catch {
             playbackError = Self.message(for: error)
+        }
+    }
+
+    private func startExternal(_ item: PlaylistItem, in player: ExternalPlayer) {
+        stopPlayback()
+        let external = ExternalPlayerEngine(player: player)
+        do {
+            try external.play(item)
+            externalEngine = external
+            showToast("Playing \(item.displayName) in \(player.displayName)")
+        } catch {
+            showToast(Self.message(for: error))
+        }
+    }
+
+    /// A short notice at the bottom of the window, cleared after a few seconds.
+    @Published public private(set) var toast: String?
+    private var toastTask: Task<Void, Never>?
+
+    private func showToast(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await MainActor.run { self.toast = nil }
         }
     }
 

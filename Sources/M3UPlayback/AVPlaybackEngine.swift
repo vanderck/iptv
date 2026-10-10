@@ -21,6 +21,7 @@ public final class AVPlaybackEngine: PlaybackEngine {
 
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
+    private var statusObservation: NSKeyValueObservation?
 
     public init(player: AVPlayer = AVPlayer()) {
         self.player = player
@@ -85,6 +86,20 @@ public final class AVPlaybackEngine: PlaybackEngine {
     }
 
     private func observe(_ playerItem: AVPlayerItem) {
+        // A container or codec AVFoundation cannot open never posts the
+        // failed-to-play-to-end notification; the item just turns `.failed`.
+        statusObservation = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            DispatchQueue.main.async {
+                guard let self, self.player.currentItem === item else { return }
+                self.onPlaybackFailed?(
+                    item.error ?? PlaybackError.unsupportedStream(
+                        url: self.currentItem?.url ?? URL(fileURLWithPath: "/"),
+                        reason: "AVFoundation cannot play this format"
+                    )
+                )
+            }
+        }
         let center = NotificationCenter.default
         endObserver = center.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -114,6 +129,8 @@ public final class AVPlaybackEngine: PlaybackEngine {
         if let failureObserver { center.removeObserver(failureObserver) }
         endObserver = nil
         failureObserver = nil
+        statusObservation?.invalidate()
+        statusObservation = nil
     }
 }
 
