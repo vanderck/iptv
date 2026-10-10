@@ -163,19 +163,17 @@ struct TVFocusable<Content: View>: View {
     let action: () -> Void
     @ViewBuilder var content: (_ isFocused: Bool) -> Content
 
-    @FocusState private var hasKeyboardFocus: Bool
     @State private var isHovered = false
 
+    // Pointer only. Any keyboard focus on tiles (even keyboard-navigation-only
+    // focus) let a clicked tile hold focus, and the scroll view kept pulling
+    // that tile back into view while scrolling.
     var body: some View {
-        let focused = hasKeyboardFocus || isHovered
-        content(focused)
-            .modifier(TVFocusEffect(isFocused: focused, scale: scale))
+        content(isHovered)
+            .modifier(TVFocusEffect(isFocused: isHovered, scale: scale))
             .contentShape(Rectangle())
-            .keyboardFocusOnly()
-            .focused($hasKeyboardFocus)
             .onHover { isHovered = $0 }
             .onTapGesture(perform: action)
-            .onKeyboardActivate(perform: action)
     }
 }
 
@@ -204,20 +202,6 @@ struct TVPillButton: View {
 }
 
 extension View {
-    /// Focusable for keyboard navigation only, like a standard macOS button.
-    ///
-    /// A plain `.focusable()` also takes focus on click, and a scroll view
-    /// keeps its focused child visible — so after clicking a card, scrolling
-    /// away kept snapping back to it.
-    @ViewBuilder
-    func keyboardFocusOnly() -> some View {
-        if #available(macOS 14.0, *) {
-            self.focusable(interactions: .activate)
-        } else {
-            self
-        }
-    }
-
     /// Return and Space activate a focused control, as Select does on the remote.
     ///
     /// `onKeyPress` needs macOS 14; on 13 the pointer still works, and the
