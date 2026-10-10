@@ -29,6 +29,18 @@ public struct TVRootView: View {
                 TVSignInView(model: model)
             }
 
+            if let toast = model.toast {
+                Text(toast)
+                    .font(.system(size: 15, weight: .medium))
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 30)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(20)
+            }
+
             if model.nowPlaying != nil {
                 TVPlayerView(model: model)
                     .transition(.opacity)
@@ -36,6 +48,7 @@ public struct TVRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.nowPlaying)
+        .animation(.easeInOut(duration: 0.25), value: model.toast)
         .preferredColorScheme(.dark)
         .frame(minWidth: 960, minHeight: 600)
         .onAppear { model.restoreSession() }
@@ -124,7 +137,7 @@ struct TVHomeView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 34) {
+            LazyVStack(alignment: .leading, spacing: 34) {
                 if !model.featured.isEmpty {
                     TVHeroCarousel(model: model, items: model.featured) { open($0) }
                 } else {
@@ -136,7 +149,7 @@ struct TVHomeView: View {
                     TVLoadingOrEmpty(isLoading: model.isLoadingAnything, message: "Nothing here yet.")
                 }
                 ForEach(shelves) { shelf in
-                    TVShelfView(model: model, shelf: shelf, onSelect: open)
+                    TVShelfView(model: model, shelf: shelf, onSelect: open).equatable()
                 }
             }
             .padding(.bottom, 60)
@@ -251,6 +264,7 @@ struct TVSectionView: View {
                     TVShelfView(model: model, shelf: shelf) { stream in
                         if stream.section == .live { model.play(stream) } else { path.append(stream) }
                     }
+                    .equatable()
                 }
             }
             .padding(.bottom, 60)
@@ -268,14 +282,31 @@ struct TVSectionView: View {
 
 // MARK: - Shelves and cards
 
-struct TVShelfView: View {
-    @ObservedObject var model: TVModel
+/// One row of cards.
+///
+/// It deliberately does not observe the model: with thousands of cards on a
+/// page, re-rendering every shelf on every model change is what made vertical
+/// scrolling crawl. It redraws only when its shelf or the favorites change.
+struct TVShelfView: View, Equatable {
+    let model: TVModel
     let shelf: TVShelf
+    let favorites: Set<String>
     let onSelect: (XtreamStream) -> Void
+
+    init(model: TVModel, shelf: TVShelf, onSelect: @escaping (XtreamStream) -> Void) {
+        self.model = model
+        self.shelf = shelf
+        self.favorites = model.favorites
+        self.onSelect = onSelect
+    }
+
+    static func == (lhs: TVShelfView, rhs: TVShelfView) -> Bool {
+        lhs.shelf == rhs.shelf && lhs.favorites == rhs.favorites
+    }
 
     /// Huge categories are capped so a shelf stays cheap to lay out; the
     /// rest is reachable through Search.
-    private let limit = 150
+    private let limit = 100
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -291,7 +322,11 @@ struct TVShelfView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 28) {
                     ForEach(shelf.items.prefix(limit)) { stream in
-                        TVCard(model: model, stream: stream) { onSelect(stream) }
+                        TVCard(
+                            model: model,
+                            stream: stream,
+                            isFavorite: favorites.contains(stream.id)
+                        ) { onSelect(stream) }
                     }
                 }
                 .padding(.horizontal, TVStyle.horizontalInset)
@@ -305,8 +340,9 @@ struct TVShelfView: View {
 /// A poster (movies, series) or a 16:9 channel tile (live), with the title
 /// underneath that fades in when focused, as on the TV app.
 struct TVCard: View {
-    @ObservedObject var model: TVModel
+    let model: TVModel
     let stream: XtreamStream
+    let isFavorite: Bool
     let action: () -> Void
 
     private var isPoster: Bool { stream.section != .live }
@@ -319,7 +355,7 @@ struct TVCard: View {
                     .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: TVStyle.cornerRadius, style: .continuous))
                     .overlay(alignment: .topTrailing) {
-                        if model.isFavorite(stream) {
+                        if isFavorite {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 11, weight: .bold))
                                 .padding(6)
@@ -340,10 +376,15 @@ struct TVCard: View {
             }
         }
         .contextMenu {
-            Button(model.isFavorite(stream) ? "Remove from Favorites" : "Add to Favorites") {
+            Button(isFavorite ? "Remove from Favorites" : "Add to Favorites") {
                 model.toggleFavorite(stream)
             }
-            Button("Play") { model.play(stream) }
+            if stream.section != .series {
+                Button("Play") { model.play(stream) }
+                ForEach(model.installedPlayers, id: \.flavor) { player in
+                    Button("Play in \(player.displayName)") { model.play(stream, in: player) }
+                }
+            }
         }
     }
 
@@ -455,6 +496,7 @@ struct TVSearchView: View {
                     TVShelfView(model: model, shelf: shelf) { stream in
                         if stream.section == .live { model.play(stream) } else { path.append(stream) }
                     }
+                    .equatable()
                 }
             }
             .padding(.bottom, 60)
@@ -486,6 +528,9 @@ struct TVSettingsView: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
+
+                Text("Player").font(.system(size: 30, weight: .bold)).padding(.top, 10)
+                TVPlayerPicker(model: model)
 
                 Text("Library").font(.system(size: 30, weight: .bold)).padding(.top, 10)
                 VStack(spacing: 1) {
@@ -519,6 +564,62 @@ struct TVSettingsView: View {
         .padding(.horizontal, 22)
         .padding(.vertical, 15)
         .background(TVStyle.platter)
+    }
+}
+
+/// Choose between AVKit and the external players installed on this Mac.
+struct TVPlayerPicker: View {
+    @ObservedObject var model: TVModel
+
+    private var choices: [PlayerChoice] {
+        let installed = Set(model.installedPlayers.map(\.flavor.rawValue))
+        return PlayerChoice.allCases.filter { choice in
+            switch choice {
+            case .automatic, .builtIn: return true
+            default: return installed.contains(choice.rawValue)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ForEach(choices) { choice in
+                    TVFocusable(scale: 1.05, action: { model.playerChoice = choice }) { focused in
+                        HStack(spacing: 6) {
+                            if model.playerChoice == choice { Image(systemName: "checkmark") }
+                            Text(choice.title)
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(focused ? Color.black : .white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(
+                            focused ? Color.white : (model.playerChoice == choice ? Color.white.opacity(0.22) : TVStyle.platter)
+                        ))
+                    }
+                }
+            }
+            Text(explanation)
+                .font(.system(size: 14))
+                .foregroundStyle(TVStyle.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var explanation: String {
+        if model.installedPlayers.isEmpty {
+            return "The built-in player handles HLS and MP4. For MKV, AVI, and raw TS streams, install IINA (iina.io) or VLC (videolan.org) and they will appear here."
+        }
+        let names = model.installedPlayers.map(\.displayName).joined(separator: ", ")
+        switch model.playerChoice {
+        case .automatic:
+            return "HLS and MP4 play in the app; MKV, AVI, TS, and anything the built-in player rejects open in \(model.installedPlayers[0].displayName). Installed: \(names)."
+        case .builtIn:
+            return "Everything plays in the app. Formats AVFoundation cannot decode will show an error."
+        default:
+            return "Every stream opens in \(model.playerChoice.title). Right-click a card to pick a player for one stream."
+        }
     }
 }
 

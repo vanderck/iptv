@@ -98,7 +98,28 @@ extension ExternalPlayer {
         (.iina, "/Applications/IINA.app/Contents/MacOS/iina-cli"),
         (.vlc, "/Applications/VLC.app/Contents/MacOS/VLC"),
         (.mpv, "/Applications/mpv.app/Contents/MacOS/mpv"),
+        // Apps launched from Finder get a minimal PATH without Homebrew.
+        (.mpv, "/opt/homebrew/bin/mpv"),
+        (.mpv, "/usr/local/bin/mpv"),
+        (.ffplay, "/opt/homebrew/bin/ffplay"),
+        (.ffplay, "/usr/local/bin/ffplay"),
     ]
+
+    /// Every supported player installed here, one per flavor, in search order.
+    public static func installed() -> [ExternalPlayer] {
+        searchOrder.compactMap { flavor in
+            if let url = findOnPath(flavor.rawValue) {
+                return ExternalPlayer(flavor: flavor, executableURL: url)
+            }
+            #if os(macOS)
+            for (candidate, path) in bundledMacOSPaths
+            where candidate == flavor && FileManager.default.isExecutableFile(atPath: path) {
+                return ExternalPlayer(flavor: flavor, executableURL: URL(fileURLWithPath: path))
+            }
+            #endif
+            return nil
+        }
+    }
 
     /// Finds the best available player, or `nil` if none is installed.
     public static func locate(preferring preferred: Flavor? = nil) -> ExternalPlayer? {

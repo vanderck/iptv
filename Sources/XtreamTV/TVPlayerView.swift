@@ -37,7 +37,14 @@ struct TVPlayerView: View {
 
             if let error = model.playbackError {
                 TVMessage(symbol: "exclamationmark.triangle", title: "Playback Failed", message: error) {
-                    TVPillButton(title: "Close", action: model.stopPlayback)
+                    HStack(spacing: 14) {
+                        ForEach(model.installedPlayers, id: \.flavor) { player in
+                            TVPillButton(title: "Open in \(player.displayName)", systemImage: "arrow.up.forward.app", prominent: true) {
+                                model.openCurrentExternally(in: player)
+                            }
+                        }
+                        TVPillButton(title: "Close", action: model.stopPlayback)
+                    }
                 }
                 .background(.black.opacity(0.7))
             }
