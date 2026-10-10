@@ -51,7 +51,10 @@ public struct TVRootView: View {
         .animation(.easeInOut(duration: 0.25), value: model.toast)
         .preferredColorScheme(.dark)
         .frame(minWidth: 960, minHeight: 600)
-        .onAppear { model.restoreSession() }
+        .onAppear {
+            ScrollRouter.install()
+            model.restoreSession()
+        }
         .onChange(of: model.tab) { _ in path.removeAll() }
     }
 }
