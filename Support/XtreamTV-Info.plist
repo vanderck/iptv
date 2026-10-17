@@ -29,12 +29,12 @@
 	<!-- Shown when the provider lives on the local network (macOS asks first). -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Xtream TV connects to your IPTV provider, which may be on your local network.</string>
-	<!-- Most Xtream Codes panels serve the API, artwork, and streams over plain HTTP. -->
+	<!-- Most Xtream Codes panels serve the API, artwork, and streams over plain HTTP.
+	     Keep NSAllowsArbitraryLoads on its own: adding any of the narrower keys
+	     (…ForMedia, …InWebContent, NSAllowsLocalNetworking) makes macOS ignore it. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-		<key>NSAllowsArbitraryLoadsForMedia</key>
 		<true/>
 	</dict>
 </dict>
