@@ -17,7 +17,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/XtreamTVApp" "$app/Contents/MacOS/XtreamTVApp"
 cp Support/XtreamTV-Info.plist "$app/Contents/Info.plist"
 
-# Ad-hoc sign so Gatekeeper and the keychain treat it as one stable app.
-codesign --force --sign - "$app" >/dev/null 2>&1 || true
+# Ad-hoc sign so Gatekeeper and the keychain treat it as one stable app, with
+# the network-client entitlement so macOS lets it reach the provider.
+codesign --force --sign - --entitlements Support/XtreamTV.entitlements "$app"
 
 echo "Built $app"

@@ -26,6 +26,9 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- Shown when the provider lives on the local network (macOS asks first). -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Xtream TV connects to your IPTV provider, which may be on your local network.</string>
 	<!-- Most Xtream Codes panels serve the API, artwork, and streams over plain HTTP. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
