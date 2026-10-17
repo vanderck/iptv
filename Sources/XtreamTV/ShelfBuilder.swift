@@ -65,10 +65,10 @@ enum ShelfBuilder {
         return shelves
     }
 
-    /// The Home page: what you were watching, then a taste of each catalog.
+    /// The Home page: favorites, then a taste of each catalog.
     private static func homeShelves(_ input: Input) -> [TVShelf] {
         // Look up only the ids Home needs instead of indexing every stream.
-        let wanted = input.favorites.union(input.recents)
+        let wanted = input.favorites
         var found: [String: XtreamStream] = [:]
         if !wanted.isEmpty {
             for list in input.streams.values {
@@ -79,9 +79,6 @@ enum ShelfBuilder {
         }
 
         var shelves: [TVShelf] = []
-        let upNext = input.recents.compactMap { found[$0] }
-        if !upNext.isEmpty { shelves.append(TVShelf(id: "home-recents", title: "Up Next", items: upNext)) }
-
         let favoriteItems = input.favorites.compactMap { found[$0] }.sorted { $0.name < $1.name }
         if !favoriteItems.isEmpty {
             shelves.append(TVShelf(id: "home-favorites", title: "Favorites", items: favoriteItems))
