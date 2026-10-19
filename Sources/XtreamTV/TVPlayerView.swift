@@ -148,6 +148,11 @@ struct TVPlayerView: View {
                         if let subtitle = playing.subtitle {
                             Text(subtitle).foregroundStyle(TVStyle.secondaryText)
                         }
+                        if let stream = playing.stream {
+                            TVFavoriteStar(isFavorite: model.isFavorite(stream)) {
+                                model.toggleFavorite(stream)
+                            }
+                        }
                     }
 
                     TVGuideSummary(guide: model.guide)
