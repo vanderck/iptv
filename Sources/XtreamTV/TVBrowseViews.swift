@@ -151,6 +151,9 @@ struct TVHomeView: View {
                 }
 
                 let shelves = model.homeShelves
+                if !shelves.contains(where: { $0.id == "home-favorites" }) {
+                    TVFavoritesHint()
+                }
                 if shelves.isEmpty {
                     TVLoadingOrEmpty(isLoading: model.isLoadingAnything, message: "Nothing here yet.")
                 }
@@ -396,11 +399,10 @@ struct TVCard: View {
                     .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: TVStyle.cornerRadius, style: .continuous))
                     .overlay(alignment: .topTrailing) {
-                        if isFavorite {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 11, weight: .bold))
-                                .padding(6)
-                                .background(.ultraThinMaterial, in: Circle())
+                        // Always shown when favorited; on hover otherwise, as
+                        // the one-click way to tag a favorite.
+                        if isFavorite || focused {
+                            TVFavoriteStar(isFavorite: isFavorite) { model.toggleFavorite(stream) }
                                 .padding(8)
                         }
                     }
@@ -498,6 +500,47 @@ struct TVMetadataLine: View {
         }
         .font(.system(size: 15, weight: .medium))
         .foregroundStyle(TVStyle.secondaryText)
+    }
+}
+
+/// The star in a card's corner: click to add to or remove from Favorites
+/// without opening the card.
+struct TVFavoriteStar: View {
+    let isFavorite: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Image(systemName: isFavorite ? "star.fill" : "star")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(isFavorite ? Color.yellow : Color.white)
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(isHovered ? Color.black.opacity(0.75) : Color.black.opacity(0.5)))
+            .scaleEffect(isHovered ? 1.15 : 1)
+            .animation(TVStyle.focusSpring, value: isHovered)
+            .contentShape(Circle())
+            .onHover { isHovered = $0 }
+            .onTapGesture(perform: action)
+            .help(isFavorite ? "Remove from Favorites" : "Add to Favorites")
+    }
+}
+
+/// Stands in for the Favorites shelf on Home until something is tagged.
+struct TVFavoritesHint: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Favorites").font(.system(size: 22, weight: .semibold))
+            HStack(spacing: 8) {
+                Image(systemName: "star")
+                Text("Hover over any channel, movie, or series and click the star to add it here.")
+            }
+            .font(.system(size: 15))
+            .foregroundStyle(TVStyle.secondaryText)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(RoundedRectangle(cornerRadius: 12).fill(TVStyle.platter))
+        }
+        .padding(.horizontal, TVStyle.horizontalInset)
     }
 }
 
