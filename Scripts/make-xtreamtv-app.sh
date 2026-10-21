@@ -16,6 +16,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/XtreamTVApp" "$app/Contents/MacOS/XtreamTVApp"
 cp Support/XtreamTV-Info.plist "$app/Contents/Info.plist"
+cp Support/XtreamTV.icns "$app/Contents/Resources/XtreamTV.icns"
 
 # Ad-hoc sign so Gatekeeper and the keychain treat it as one stable app, with
 # the network-client entitlement so macOS lets it reach the provider.
