@@ -105,7 +105,26 @@ public final class TVModel: ObservableObject {
     @Published public private(set) var favorites: Set<String>
     @Published public private(set) var recents: [String]
 
-    @Published public private(set) var nowPlaying: NowPlaying?
+    @Published public private(set) var nowPlaying: NowPlaying? {
+        didSet { updateDisplaySleep() }
+    }
+
+    /// Held while something is on screen so the display neither dims nor
+    /// sleeps. AVPlayer does this for its own video, but mpv does not, and
+    /// paused or buffering streams count as idle to macOS.
+    private var displaySleepActivity: NSObjectProtocol?
+
+    private func updateDisplaySleep() {
+        if nowPlaying != nil, displaySleepActivity == nil {
+            displaySleepActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .userInitiated],
+                reason: "Playing video"
+            )
+        } else if nowPlaying == nil, let activity = displaySleepActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            displaySleepActivity = nil
+        }
+    }
     @Published public private(set) var playbackError: String?
     @Published public private(set) var guide: [XtreamProgramme] = []
 
