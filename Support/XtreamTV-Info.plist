@@ -8,6 +8,8 @@
 	<string>Xtream TV</string>
 	<key>CFBundleExecutable</key>
 	<string>XtreamTVApp</string>
+	<key>CFBundleIconFile</key>
+	<string>XtreamTV</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.vanderck.xtreamtv</string>
 	<key>CFBundleName</key>

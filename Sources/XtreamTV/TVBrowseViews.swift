@@ -3,6 +3,7 @@ import M3UKit
 
 #if os(macOS) && canImport(SwiftUI) && canImport(AVKit)
 import SwiftUI
+import AppKit
 
 /// The whole app: sign-in until there is an account, then tvOS-style tabs,
 /// with detail pages pushed on top and the player covering everything.
@@ -774,9 +775,7 @@ struct TVSignInView: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            Image(systemName: "play.tv.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(.white)
+            appIcon
             VStack(spacing: 8) {
                 Text("Sign In to Your Provider").font(.system(size: 34, weight: .bold))
                 Text("Enter your Xtream Codes details, or paste an M3U link that includes them.")
@@ -814,6 +813,21 @@ struct TVSignInView: View {
         .onAppear {
             if server.isEmpty { server = model.savedServer }
             if username.isEmpty { username = model.savedUsername }
+        }
+    }
+
+    /// The app icon when running as a bundle (it comes from the bundle's
+    /// .icns); a symbol when launched with `swift run`, which has none.
+    @ViewBuilder
+    private var appIcon: some View {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 112, height: 112)
+        } else {
+            Image(systemName: "play.tv.fill")
+                .font(.system(size: 64))
+                .foregroundStyle(.white)
         }
     }
 
