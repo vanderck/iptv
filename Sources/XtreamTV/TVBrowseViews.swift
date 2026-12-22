@@ -633,7 +633,7 @@ struct TVSearchView: View {
                     .map { TVShelf(id: "search-\($0.1)", title: $0.1, items: model.searchResults(in: $0.0)) }
                     .filter { !$0.items.isEmpty }
                 if results.isEmpty, model.searchText.trimmingCharacters(in: .whitespaces).count >= 2 {
-                    TVMessage(symbol: "magnifyingglass", title: "No Results", message: "Try a different name.") { EmptyView() }
+                    TVMessage(symbol: "magnifyingglass", title: "No Results", message: "Try fewer words, or just part of the name.") { EmptyView() }
                 }
                 ForEach(results) { shelf in
                     TVShelfView(model: model, shelf: shelf) { stream in

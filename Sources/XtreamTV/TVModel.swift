@@ -341,10 +341,9 @@ public final class TVModel: ObservableObject {
     public func searchResults(in section: XtreamSection) -> [XtreamStream] {
         let query = searchText.trimmingCharacters(in: .whitespaces)
         guard query.count >= 2 else { return [] }
-        return (streams[section] ?? [])
-            .filter { $0.name.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-            .prefix(60)
-            .map { $0 }
+        let search = SearchQuery(query)
+        // Lazily, to stop at the sixtieth match rather than walk the catalog.
+        return Array((streams[section] ?? []).lazy.filter { search.matches($0.name) }.prefix(60))
     }
 
     public var isLoadingAnything: Bool { !loadingSections.isEmpty }
