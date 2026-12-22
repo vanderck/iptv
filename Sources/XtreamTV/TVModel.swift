@@ -125,7 +125,12 @@ public final class TVModel: ObservableObject {
             displaySleepActivity = nil
         }
     }
-    @Published public private(set) var playbackError: String?
+    /// From choosing a stream until its first frame. The video views keep
+    /// showing the previous stream's last frame meanwhile, so it is covered.
+    @Published public private(set) var isOpeningStream = false
+    @Published public private(set) var playbackError: String? {
+        didSet { if playbackError != nil { isOpeningStream = false } }
+    }
     @Published public private(set) var guide: [XtreamProgramme] = []
 
     @Published public var searchText = ""
@@ -149,6 +154,14 @@ public final class TVModel: ObservableObject {
     /// In-app libmpv, for formats AVKit cannot play.
     public let mpvEngine: MPVPlaybackEngine?
     public private(set) var client: XtreamClient?
+
+    private let cache = XtreamCache(
+        directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("XtreamTV/Catalogs")
+    )
+    /// Saved lists younger than this are used as they are; older ones are
+    /// shown at once and refreshed behind the scenes.
+    private static let cacheLifetime: TimeInterval = 6 * 60 * 60
 
     private var guideTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
@@ -185,6 +198,14 @@ public final class TVModel: ObservableObject {
                 }
             }
         }
+        engine.onPlaybackStarted = { [weak self] in
+            guard let self, self.nowPlaying?.usesMPV == false else { return }
+            self.isOpeningStream = false
+        }
+        mpvEngine?.onPlaybackStarted = { [weak self] in
+            guard let self, self.nowPlaying?.usesMPV == true else { return }
+            self.isOpeningStream = false
+        }
         mpvEngine?.onPlaybackFailed = { [weak self] message in
             self?.playbackError = message
         }
@@ -209,27 +230,96 @@ public final class TVModel: ObservableObject {
         signIn(credentials)
     }
 
+    /// Signs in and loads the catalogs. An account whose lists are saved on
+    /// this Mac opens with those at once, while the panel checks the login.
     public func signIn(_ credentials: XtreamCredentials) {
         phase = .signingIn
         let client = XtreamClient(credentials: credentials)
+        let cache = cache
+        // A password that has not worked before must not open anything.
+        let mayOpenEarly = savedCredentials == credentials
         Task { [weak self] in
+            let saved = await Self.savedCatalogs(in: cache, for: credentials)
+            let savedAccount = cache.account(for: credentials)
+            let opensEarly = mayOpenEarly && !saved.isEmpty
+            if opensEarly {
+                guard let self else { return }
+                await MainActor.run {
+                    self.open(client, account: savedAccount, saved: saved)
+                }
+            }
             do {
                 let account = try await client.authenticate()
                 guard let self else { return }
-                await MainActor.run {
-                    self.client = client
-                    self.account = account
-                    self.persist(credentials)
-                    self.phase = .ready
-                    self.tab = .home
-                    for section in XtreamSection.allCases { self.loadSection(section) }
+                let isCurrent = await MainActor.run {
+                    if opensEarly {
+                        // Signed out, or in as someone else, in the meantime.
+                        guard self.client?.credentials == credentials else { return false }
+                        self.account = account
+                    } else {
+                        self.open(client, account: account, saved: saved)
+                        self.persist(credentials)
+                    }
+                    for section in XtreamSection.allCases {
+                        let age = saved[section].map { Date().timeIntervalSince($0.fetchedAt) }
+                        if let age, (0..<Self.cacheLifetime).contains(age) { continue }
+                        self.loadSection(section)
+                    }
+                    return true
                 }
+                if isCurrent { try? cache.save(account, for: credentials) }
             } catch {
+                if opensEarly {
+                    guard let self else { return }
+                    await MainActor.run {
+                        guard self.client?.credentials == credentials else { return }
+                        switch error {
+                        case XtreamError.notAuthenticated, XtreamError.accountInactive:
+                            self.stopPlayback()
+                            self.phase = .failed(Self.message(for: error))
+                        default:
+                            // The panel is down or we are offline; the saved
+                            // lists are still worth browsing.
+                            self.showToast("Showing saved lists. " + Self.message(for: error))
+                            for section in XtreamSection.allCases where saved[section] == nil {
+                                self.loadSection(section)
+                            }
+                        }
+                    }
+                    return
+                }
                 guard let self else { return }
                 await MainActor.run {
                     self.phase = .failed(Self.message(for: error))
                 }
             }
+        }
+    }
+
+    private func open(_ client: XtreamClient, account: XtreamAccount?, saved: [XtreamSection: XtreamCatalog]) {
+        self.client = client
+        self.account = account
+        loadingSections = []
+        sectionErrors = [:]
+        categories = saved.mapValues(\.categories)
+        streams = saved.mapValues(\.streams)
+        rebuildShelves()
+        phase = .ready
+        tab = .home
+    }
+
+    /// Reads the saved catalogs side by side, off the main thread.
+    private static func savedCatalogs(
+        in cache: XtreamCache,
+        for credentials: XtreamCredentials
+    ) async -> [XtreamSection: XtreamCatalog] {
+        await withTaskGroup(of: (XtreamSection, XtreamCatalog?).self) { group in
+            for section in XtreamSection.allCases {
+                group.addTask { (section, cache.catalog(section, for: credentials)) }
+            }
+            var catalogs: [XtreamSection: XtreamCatalog] = [:]
+            for await (section, catalog) in group { catalogs[section] = catalog }
+            return catalogs
         }
     }
 
@@ -241,8 +331,10 @@ public final class TVModel: ObservableObject {
         }
         defaults.removeObject(forKey: Self.serverKey)
         defaults.removeObject(forKey: Self.usernameKey)
+        try? cache.removeAll()
         client = nil
         account = nil
+        loadingSections = []
         categories = [:]
         streams = [:]
         sectionErrors = [:]
@@ -267,23 +359,37 @@ public final class TVModel: ObservableObject {
         guard let client, !loadingSections.contains(section) else { return }
         loadingSections.insert(section)
         sectionErrors[section] = nil
+        let cache = cache
         Task { [weak self] in
             do {
                 async let categories = client.categories(section)
                 async let streams = client.streams(section)
                 let (loadedCategories, loadedStreams) = try await (categories, streams)
                 guard let self else { return }
-                await MainActor.run {
+                let isCurrent = await MainActor.run {
+                    // Signed out, or in as someone else, in the meantime.
+                    guard self.client?.credentials == client.credentials else { return false }
                     self.categories[section] = loadedCategories
                     self.streams[section] = loadedStreams
                     self.rebuildShelves()
                     self.loadingSections.remove(section)
+                    return true
+                }
+                // An empty list is more often a panel hiccup than the truth.
+                if isCurrent, !loadedStreams.isEmpty {
+                    let catalog = XtreamCatalog(categories: loadedCategories, streams: loadedStreams)
+                    try? cache.save(catalog, section, for: client.credentials)
                 }
             } catch {
                 guard let self else { return }
                 await MainActor.run {
-                    self.sectionErrors[section] = Self.message(for: error)
+                    guard self.client?.credentials == client.credentials else { return }
                     self.loadingSections.remove(section)
+                    if self.streams[section]?.isEmpty == false {
+                        self.showToast("Showing saved lists. " + Self.message(for: error))
+                    } else {
+                        self.sectionErrors[section] = Self.message(for: error)
+                    }
                 }
             }
         }
@@ -328,10 +434,9 @@ public final class TVModel: ObservableObject {
     public func searchResults(in section: XtreamSection) -> [XtreamStream] {
         let query = searchText.trimmingCharacters(in: .whitespaces)
         guard query.count >= 2 else { return [] }
-        return (streams[section] ?? [])
-            .filter { $0.name.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-            .prefix(60)
-            .map { $0 }
+        let search = SearchQuery(query)
+        // Lazily, to stop at the sixtieth match rather than walk the catalog.
+        return Array((streams[section] ?? []).lazy.filter { search.matches($0.name) }.prefix(60))
     }
 
     public var isLoadingAnything: Bool { !loadingSections.isEmpty }
@@ -474,6 +579,7 @@ public final class TVModel: ObservableObject {
         externalEngine?.stop()
         engine.stop()
         playbackError = nil
+        isOpeningStream = true
         guide = []
         var playing = playing
         playing.usesMPV = true
@@ -489,6 +595,7 @@ public final class TVModel: ObservableObject {
         externalEngine?.stop()
         mpvEngine?.stop()
         playbackError = nil
+        isOpeningStream = true
         guide = []
         do {
             try engine.play(playing.item)
@@ -531,6 +638,7 @@ public final class TVModel: ObservableObject {
         nowPlaying = nil
         guide = []
         playbackError = nil
+        isOpeningStream = false
     }
 
     /// The engine behind what is on screen.

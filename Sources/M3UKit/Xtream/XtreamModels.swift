@@ -115,10 +115,33 @@ extension XtreamAccount: Decodable {
     }
 }
 
+/// Writes the panel's own shape, so that `init(from:)` reads it back.
+extension XtreamAccount: Encodable {
+    public func encode(to encoder: Encoder) throws {
+        var root = encoder.container(keyedBy: Root.self)
+        var user = root.nestedContainer(keyedBy: User.self, forKey: .userInfo)
+        try user.encode(username, forKey: .username)
+        try user.encode(status, forKey: .status)
+        try user.encode(isAuthenticated ? 1 : 0, forKey: .auth)
+        try user.encodeIfPresent(expiresAt?.timeIntervalSince1970, forKey: .expDate)
+        try user.encode(isTrial ? 1 : 0, forKey: .isTrial)
+        try user.encodeIfPresent(activeConnections, forKey: .activeCons)
+        try user.encodeIfPresent(maxConnections, forKey: .maxConnections)
+        try user.encode(allowedOutputFormats, forKey: .allowedOutputFormats)
+
+        var server = root.nestedContainer(keyedBy: Server.self, forKey: .serverInfo)
+        try server.encodeIfPresent(serverURL, forKey: .url)
+        try server.encodeIfPresent(serverPort, forKey: .port)
+        try server.encodeIfPresent(httpsPort, forKey: .httpsPort)
+        try server.encodeIfPresent(serverProtocol, forKey: .serverProtocol)
+        try server.encodeIfPresent(timezone, forKey: .timezone)
+    }
+}
+
 // MARK: - Catalog
 
 /// Which of the three Xtream catalogs a category or stream belongs to.
-public enum XtreamSection: String, Sendable, Hashable, CaseIterable {
+public enum XtreamSection: String, Sendable, Hashable, CaseIterable, Codable {
     case live
     case movies
     case series
@@ -149,7 +172,7 @@ public enum XtreamSection: String, Sendable, Hashable, CaseIterable {
     }
 }
 
-public struct XtreamCategory: Sendable, Hashable, Identifiable, Decodable {
+public struct XtreamCategory: Sendable, Hashable, Identifiable, Codable {
     public var id: String
     public var name: String
     public var parentID: String?
@@ -170,13 +193,23 @@ public struct XtreamCategory: Sendable, Hashable, Identifiable, Decodable {
         name = c.lenientString(.name) ?? "Untitled"
         parentID = c.lenientString(.parentID)
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(parentID, forKey: .parentID)
+    }
 }
 
 /// A live channel, a movie, or a series, as listed in a catalog.
 ///
 /// The three list endpoints return near-identical shapes, so one type covers
 /// them; `section` says which it came from.
-public struct XtreamStream: Sendable, Hashable, Identifiable {
+///
+/// `Codable` is for our own cache; panel replies go through
+/// `decode(from:section:)`, which copes with their inconsistencies.
+public struct XtreamStream: Sendable, Hashable, Identifiable, Codable {
     public var section: XtreamSection
     /// `stream_id` for live and movies, `series_id` for series.
     public var streamID: Int

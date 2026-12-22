@@ -167,6 +167,10 @@ Movies, and Series in the look of the Apple TV app:
   logo tiles for channels, which lift and scale with a soft shadow on focus or hover;
 - detail pages with a blurred backdrop, metadata, Play, a season picker, and
   episode cards;
+- search that finds words anywhere in a name and in any order, so `sport uk`
+  finds "UK: Sky Sports 1";
+- a drag handle along the right edge of every page, for getting through long
+  lists quickly; clicking above or below it jumps there;
 - a full-window player: AVKit's floating transport for movies and episodes, and
   for live TV a tvOS-style banner with what's on now (with progress) and next
   from the provider's EPG. Arrow keys change channel within the category,
@@ -179,7 +183,10 @@ Scripts/make-xtreamtv-app.sh           # or build "build/Xtream TV.app"
 
 Sign in with the server, username, and password from your provider, or paste an
 `…/get.php?username=…&password=…` link into the server field and the credentials
-are picked out of it. The password is kept in the keychain; favorites and recently
+are picked out of it. The channel, movie, and series lists are saved on the Mac, so
+the app opens with them right away; lists older than six hours are refreshed in the
+background, and Settings → Refresh Library does it on demand. Signing out deletes
+them. The password is kept in the keychain; favorites and recently
 watched live in `UserDefaults`. Live channels are requested as HLS when the account
 allows it, because AVFoundation cannot play raw MPEG-TS over HTTP. The bundled
 `Info.plist` allows plain-HTTP loads, since most panels do not serve HTTPS.
