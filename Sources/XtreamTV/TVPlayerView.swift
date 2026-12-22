@@ -11,8 +11,8 @@ import AVKit
 struct TVPlayerView: View {
     @ObservedObject var model: TVModel
 
-    @State private var showsOverlay = true
-    @State private var hideTask: Task<Void, Never>?
+    @ViewState private var showsOverlay = true
+    @ViewState private var hideTask: Task<Void, Never>?
     @FocusState private var focused: Bool
 
     private var isLive: Bool { model.nowPlaying?.item.isLive ?? false }
@@ -357,7 +357,7 @@ struct TVScrubber: View {
     let onInteraction: () -> Void
 
     /// While dragging, the thumb follows the pointer instead of playback.
-    @State private var dragPosition: Double?
+    @ViewState private var dragPosition: Double?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in

@@ -14,7 +14,7 @@ struct TVDraggableScrollView<Content: View>: View {
 
     /// Held as plain state, not observed: the position changes on every
     /// scrolled pixel, and only the handle should redraw for that.
-    @State private var position = TVScrollPosition()
+    @ViewState private var position = TVScrollPosition()
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -142,12 +142,12 @@ private struct TVScrollViewFinder: NSViewRepresentable {
 private struct TVScrollDragger: View {
     @ObservedObject var position: TVScrollPosition
 
-    @State private var isHovered = false
+    @ViewState private var isHovered = false
     /// Where on the handle it was grabbed; `nil` when not dragging.
-    @State private var grabOffset: CGFloat?
+    @ViewState private var grabOffset: CGFloat?
     /// While dragging, the handle follows the pointer rather than the page,
     /// whose length lazy lists keep re-estimating.
-    @State private var dragFraction: CGFloat = 0
+    @ViewState private var dragFraction: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in

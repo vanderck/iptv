@@ -100,7 +100,7 @@ struct RemoteImage<Placeholder: View>: View {
     var contentMode: ContentMode = .fill
     @ViewBuilder var placeholder: () -> Placeholder
 
-    @State private var image: NSImage?
+    @ViewState private var image: NSImage?
 
     var body: some View {
         ZStack {
@@ -126,6 +126,12 @@ struct RemoteImage<Placeholder: View>: View {
         }
     }
 }
+
+/// SwiftUI's `@State`, under a name that always means the property wrapper.
+///
+/// From the macOS 27 SDK on, `@State` itself is a macro whose plugin ships only
+/// with Xcode, so using it breaks builds with just the Command Line Tools.
+typealias ViewState = SwiftUI.State
 
 // MARK: - Look
 
@@ -163,7 +169,7 @@ struct TVFocusable<Content: View>: View {
     let action: () -> Void
     @ViewBuilder var content: (_ isFocused: Bool) -> Content
 
-    @State private var isHovered = false
+    @ViewState private var isHovered = false
 
     // Pointer only. Any keyboard focus on tiles (even keyboard-navigation-only
     // focus) let a clicked tile hold focus, and the scroll view kept pulling
