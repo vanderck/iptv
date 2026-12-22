@@ -31,6 +31,16 @@ struct TVPlayerView: View {
                     .ignoresSafeArea()
             }
 
+            // Hides the previous channel's last frame until the new one is up.
+            ZStack {
+                Color.black
+                ProgressView().controlSize(.large)
+            }
+            .ignoresSafeArea()
+            .opacity(model.isOpeningStream ? 1 : 0)
+            .transaction { $0.animation = nil }
+            .allowsHitTesting(false)
+
             if let playing = model.nowPlaying {
                 if isLive {
                     liveBanner(playing)
@@ -146,7 +156,9 @@ struct TVPlayerView: View {
                             .font(.system(size: 22, weight: .bold))
                             .lineLimit(1)
                         if let subtitle = playing.subtitle {
-                            Text(subtitle).foregroundStyle(TVStyle.secondaryText)
+                            Text(subtitle)
+                                .foregroundStyle(TVStyle.secondaryText)
+                                .lineLimit(1)
                         }
                         if let stream = playing.stream {
                             TVFavoriteStar(isFavorite: model.isFavorite(stream)) {
@@ -157,6 +169,10 @@ struct TVPlayerView: View {
 
                     TVGuideSummary(guide: model.guide)
                 }
+                // Room for the fullest guide entry whatever the channel has,
+                // so the channel buttons stay put under the pointer.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 150)
 
                 VStack(spacing: 10) {
                     TVFocusable(scale: 1.1, action: { model.zap(by: -1) }) { hovered in

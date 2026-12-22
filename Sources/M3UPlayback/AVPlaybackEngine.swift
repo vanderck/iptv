@@ -19,6 +19,10 @@ public final class AVPlaybackEngine: PlaybackEngine {
     /// Called when AVFoundation reports that the item failed.
     public var onPlaybackFailed: ((Error) -> Void)?
 
+    /// Called on the main thread when a newly loaded item is actually moving.
+    public var onPlaybackStarted: (() -> Void)?
+
+    private var startObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
     private var statusObservation: NSKeyValueObservation?
@@ -100,6 +104,20 @@ public final class AVPlaybackEngine: PlaybackEngine {
                 )
             }
         }
+        // `AVPlayer` reports itself as playing while it is still connecting;
+        // only the item's own clock tells when there is something to see.
+        startObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 10),
+            queue: .main
+        ) { [weak self, weak playerItem] _ in
+            guard let self, let playerItem, self.startObserver != nil,
+                  self.player.currentItem === playerItem,
+                  playerItem.status == .readyToPlay,
+                  let timebase = playerItem.timebase, CMTimebaseGetRate(timebase) > 0
+            else { return }
+            self.removeStartObserver()
+            self.onPlaybackStarted?()
+        }
         let center = NotificationCenter.default
         endObserver = center.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -123,7 +141,13 @@ public final class AVPlaybackEngine: PlaybackEngine {
         }
     }
 
+    private func removeStartObserver() {
+        if let startObserver { player.removeTimeObserver(startObserver) }
+        startObserver = nil
+    }
+
     private func removeObservers() {
+        removeStartObserver()
         let center = NotificationCenter.default
         if let endObserver { center.removeObserver(endObserver) }
         if let failureObserver { center.removeObserver(failureObserver) }

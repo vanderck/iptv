@@ -125,7 +125,12 @@ public final class TVModel: ObservableObject {
             displaySleepActivity = nil
         }
     }
-    @Published public private(set) var playbackError: String?
+    /// From choosing a stream until its first frame. The video views keep
+    /// showing the previous stream's last frame meanwhile, so it is covered.
+    @Published public private(set) var isOpeningStream = false
+    @Published public private(set) var playbackError: String? {
+        didSet { if playbackError != nil { isOpeningStream = false } }
+    }
     @Published public private(set) var guide: [XtreamProgramme] = []
 
     @Published public var searchText = ""
@@ -184,6 +189,14 @@ public final class TVModel: ObservableObject {
                     self.playbackError = error.localizedDescription
                 }
             }
+        }
+        engine.onPlaybackStarted = { [weak self] in
+            guard let self, self.nowPlaying?.usesMPV == false else { return }
+            self.isOpeningStream = false
+        }
+        mpvEngine?.onPlaybackStarted = { [weak self] in
+            guard let self, self.nowPlaying?.usesMPV == true else { return }
+            self.isOpeningStream = false
         }
         mpvEngine?.onPlaybackFailed = { [weak self] message in
             self?.playbackError = message
@@ -474,6 +487,7 @@ public final class TVModel: ObservableObject {
         externalEngine?.stop()
         engine.stop()
         playbackError = nil
+        isOpeningStream = true
         guide = []
         var playing = playing
         playing.usesMPV = true
@@ -489,6 +503,7 @@ public final class TVModel: ObservableObject {
         externalEngine?.stop()
         mpvEngine?.stop()
         playbackError = nil
+        isOpeningStream = true
         guide = []
         do {
             try engine.play(playing.item)
@@ -531,6 +546,7 @@ public final class TVModel: ObservableObject {
         nowPlaying = nil
         guide = []
         playbackError = nil
+        isOpeningStream = false
     }
 
     /// The engine behind what is on screen.

@@ -20,7 +20,7 @@ struct TVDetailView: View {
     private var backdrop: URL? { info?.backdropURL ?? stream.backdropURL ?? info?.posterURL ?? stream.iconURL }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        TVDraggableScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 header
                 if stream.section == .series { episodes }

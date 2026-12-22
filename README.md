@@ -167,6 +167,8 @@ Movies, and Series in the look of the Apple TV app:
   logo tiles for channels, which lift and scale with a soft shadow on focus or hover;
 - detail pages with a blurred backdrop, metadata, Play, a season picker, and
   episode cards;
+- a drag handle along the right edge of every page, for getting through long
+  lists quickly; clicking above or below it jumps there;
 - a full-window player: AVKit's floating transport for movies and episodes, and
   for live TV a tvOS-style banner with what's on now (with progress) and next
   from the provider's EPG. Arrow keys change channel within the category,

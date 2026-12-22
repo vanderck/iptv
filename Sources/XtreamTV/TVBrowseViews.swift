@@ -143,7 +143,7 @@ struct TVHomeView: View {
     @Binding var path: NavigationPath
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        TVDraggableScrollView {
             LazyVStack(alignment: .leading, spacing: 34) {
                 if !model.featured.isEmpty {
                     TVHeroCarousel(model: model, items: model.featured) { open($0) }
@@ -258,7 +258,7 @@ struct TVSectionView: View {
 
     var body: some View {
         let shelves = model.shelves(for: section)
-        ScrollView(.vertical, showsIndicators: false) {
+        TVDraggableScrollView {
             LazyVStack(alignment: .leading, spacing: 34) {
                 Color.clear.frame(height: 70)
                 if let error = model.sectionErrors[section] {
@@ -558,7 +558,7 @@ struct TVCategoryGridView: View {
     private var isLive: Bool { shelf.items.first?.section == .live }
 
     var body: some View {
-        ScrollView(.vertical) {
+        TVDraggableScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(shelf.title).font(.system(size: 34, weight: .bold))
@@ -611,7 +611,7 @@ struct TVSearchView: View {
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        TVDraggableScrollView {
             VStack(alignment: .leading, spacing: 34) {
                 Color.clear.frame(height: 70)
                 HStack(spacing: 14) {
@@ -654,7 +654,7 @@ struct TVSettingsView: View {
     @ObservedObject var model: TVModel
 
     var body: some View {
-        ScrollView {
+        TVDraggableScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Color.clear.frame(height: 70)
                 Text("Account").font(.system(size: 30, weight: .bold))
