@@ -11,10 +11,10 @@ struct TVDetailView: View {
     let stream: XtreamStream
 
     @Environment(\.dismiss) private var dismiss
-    @State private var movie: XtreamMovieDetails?
-    @State private var series: XtreamSeriesDetails?
-    @State private var season: Int?
-    @State private var loadError: String?
+    @ViewState private var movie: XtreamMovieDetails?
+    @ViewState private var series: XtreamSeriesDetails?
+    @ViewState private var season: Int?
+    @ViewState private var loadError: String?
 
     private var info: XtreamMediaInfo? { movie?.info ?? series?.info }
     private var backdrop: URL? { info?.backdropURL ?? stream.backdropURL ?? info?.posterURL ?? stream.iconURL }

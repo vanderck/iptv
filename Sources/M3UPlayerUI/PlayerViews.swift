@@ -5,10 +5,16 @@ import M3UKit
 import SwiftUI
 import AVKit
 
+/// SwiftUI's `@State`, under a name that always means the property wrapper.
+///
+/// From the macOS 27 SDK on, `@State` itself is a macro whose plugin ships only
+/// with Xcode, so using it breaks builds with just the Command Line Tools.
+typealias ViewState = SwiftUI.State
+
 /// The whole player: groups on the left, channels in the middle, video on the right.
 public struct M3UPlayerRootView: View {
     @StateObject private var model = PlayerModel()
-    @State private var isShowingOpenSheet = false
+    @ViewState private var isShowingOpenSheet = false
 
     /// A playlist path or URL to open on launch.
     private let initialSource: String?
@@ -263,7 +269,7 @@ struct PlayerPane: View {
 struct OpenPlaylistSheet: View {
     @ObservedObject var model: PlayerModel
     @Binding var isPresented: Bool
-    @State private var text = ""
+    @ViewState private var text = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

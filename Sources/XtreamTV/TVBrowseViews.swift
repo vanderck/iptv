@@ -9,7 +9,7 @@ import AppKit
 /// with detail pages pushed on top and the player covering everything.
 public struct TVRootView: View {
     @StateObject private var model = TVModel()
-    @State private var path = NavigationPath()
+    @ViewState private var path = NavigationPath()
 
     public init() {}
 
@@ -179,7 +179,7 @@ struct TVHeroCarousel: View {
     let items: [XtreamStream]
     let onSelect: (XtreamStream) -> Void
 
-    @State private var index = 0
+    @ViewState private var index = 0
     private let timer = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -509,7 +509,7 @@ struct TVMetadataLine: View {
 struct TVFavoriteStar: View {
     let isFavorite: Bool
     let action: () -> Void
-    @State private var isHovered = false
+    @ViewState private var isHovered = false
 
     var body: some View {
         Image(systemName: isFavorite ? "star.fill" : "star")
@@ -769,9 +769,9 @@ struct TVPlayerPicker: View {
 
 struct TVSignInView: View {
     @ObservedObject var model: TVModel
-    @State private var server = ""
-    @State private var username = ""
-    @State private var password = ""
+    @ViewState private var server = ""
+    @ViewState private var username = ""
+    @ViewState private var password = ""
 
     var body: some View {
         VStack(spacing: 28) {
