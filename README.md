@@ -183,7 +183,10 @@ Scripts/make-xtreamtv-app.sh           # or build "build/Xtream TV.app"
 
 Sign in with the server, username, and password from your provider, or paste an
 `…/get.php?username=…&password=…` link into the server field and the credentials
-are picked out of it. The password is kept in the keychain; favorites and recently
+are picked out of it. The channel, movie, and series lists are saved on the Mac, so
+the app opens with them right away; lists older than six hours are refreshed in the
+background, and Settings → Refresh Library does it on demand. Signing out deletes
+them. The password is kept in the keychain; favorites and recently
 watched live in `UserDefaults`. Live channels are requested as HLS when the account
 allows it, because AVFoundation cannot play raw MPEG-TS over HTTP. The bundled
 `Info.plist` allows plain-HTTP loads, since most panels do not serve HTTPS.
