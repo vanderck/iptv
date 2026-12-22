@@ -2,23 +2,23 @@ import XCTest
 @testable import M3UKit
 
 final class SearchQueryTests: XCTestCase {
-    private let name = "UK: Sky Sports 1 – Télé"
+    private let channel = "UK: Sky Sports 1 – Télé"
 
     func testFindsTextInTheMiddle() {
-        XCTAssertTrue(SearchQuery("port").matches(name))
+        XCTAssertTrue(SearchQuery("port").matches(channel))
     }
 
     func testFindsWordsInAnyOrder() {
-        XCTAssertTrue(SearchQuery("sport uk").matches(name))
-        XCTAssertTrue(SearchQuery("  1   sky  ").matches(name))
-        XCTAssertTrue(SearchQuery("tele SKY").matches(name))
+        XCTAssertTrue(SearchQuery("sport uk").matches(channel))
+        XCTAssertTrue(SearchQuery("  1   sky  ").matches(channel))
+        XCTAssertTrue(SearchQuery("tele SKY").matches(channel))
     }
 
     func testEveryWordMustMatch() {
-        XCTAssertFalse(SearchQuery("sky cinema").matches(name))
+        XCTAssertFalse(SearchQuery("sky cinema").matches(channel))
     }
 
     func testEmptyQueryMatchesEverything() {
-        XCTAssertTrue(SearchQuery("  ").matches(name))
+        XCTAssertTrue(SearchQuery("  ").matches(channel))
     }
 }
