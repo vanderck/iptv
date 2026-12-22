@@ -1,0 +1,38 @@
+name: Build Xtream TV
+
+# Mac runners use up a private repository's free minutes ten times as fast as
+# Linux ones, so this runs only when something in the app has changed.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Package.swift
+      - Sources/**
+      - Support/**
+      - Scripts/make-xtreamtv-app.sh
+      - .github/workflows/xtreamtv.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xtreamtv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app
+        run: Scripts/make-xtreamtv-app.sh
+      - name: Zip the app
+        # ditto keeps the executable bit and signature, which the artifact
+        # upload would otherwise drop.
+        run: ditto -c -k --keepParent "build/Xtream TV.app" "Xtream-TV.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xtream-TV
+          path: Xtream-TV.zip
+          retention-days: 14
