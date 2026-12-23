@@ -1,7 +1,8 @@
-# M3UPlayer
-
-This is probably the last Xtream player you'll ever need on a Mac with an M chip.
+# This is probably the last Xtream player you'll ever need on a Mac with an M chip.
 It looks like the Apple app, only better.
+
+
+Ah yes, Iptv is in a lot of cases illegal. I have nothing to do with that, just don't do it.
 
 For security :
 You can build it yourself easily and for free by:
