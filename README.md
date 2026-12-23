@@ -1,5 +1,24 @@
 # M3UPlayer
 
+This is probably the last Xtream player you'll ever need on a Mac with an M chip.
+It looks like the Apple app, only better.
+
+For security :
+You can build it yourself easily and for free by:
+Download the zip.
+Go to the downloaded folder.
+xcode-select --install
+Scripts/make-xtreamtv-app.sh
+
+The result is in your build folder.
+You can move that to your apps folder - click it, it'll not want to start and even delete (for security reasons).
+Click cancel, so the security setting on the settings and allow this app to run.
+As you build this app yourself, and you see the code, it is totally safe to make this exception.
+
+If you are stuck, just let me know.
+
+Some Claude BS below:
+
 An M3U/IPTV playlist player written in pure Swift, with no third-party dependencies.
 
 It is four things in one package:
